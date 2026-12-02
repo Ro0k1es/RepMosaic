@@ -43,7 +43,11 @@
 
 ## 下载安装
 
-去 [Releases](https://github.com/Ro0k1es/RepMosaic/releases) 下载最新的 `app-debug.apk`，传到手机安装即可（首次需允许「安装未知来源应用」）。
+**[⬇️ 下载 RepMosaic v0.1.0 APK](https://github.com/Ro0k1es/RepMosaic/releases/download/v0.1.0/app-debug.apk)**（5.3 MB）
+
+传到手机点开安装即可（首次需允许「安装未知来源应用」）。更多版本见 [Releases](https://github.com/Ro0k1es/RepMosaic/releases)。
+
+> 要求 Android 6.0+（minSdk 23）。安装包是 debug 签名，适合自己用；如果要上架应用商店需要换成正式签名。
 
 想自己编译见下方 [构建](#构建-apk)。
 
