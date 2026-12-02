@@ -708,6 +708,25 @@ select.input {
 .tab.active .dot {
   opacity: 1;
 }
+.tab .dot.live {
+  opacity: 1;
+  width: 6px;
+  height: 6px;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.65;
+  }
+}
 
 /* ---------- 悬浮按钮 ---------- */
 .fab {
@@ -1073,14 +1092,4 @@ select.input {
 /* ---------- 安全区 ---------- */
 .safe-top {
   height: env(safe-area-inset-top);
-}
-
-@media (min-width: 560px) {
-  body {
-    background-image: radial-gradient(
-      120% 70% at 50% -10%,
-      #17202b 0%,
-      #0a0c10 60%
-    );
-  }
 }

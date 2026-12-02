@@ -7,7 +7,7 @@ import type {
   ScorePart,
   Workout,
 } from './types'
-import { lastNDates, addDays, diffDays, todayStr, weekdayCN } from './dates'
+import { lastNDates, addDays, diffDays, startOfWeek, todayStr, weekdayCN } from './dates'
 import {
   calcTargets,
   dayTotals,
@@ -69,15 +69,17 @@ export function analyze(input: CoachInput): CoachReport {
     ? loggedDays.reduce((s, d) => s + dayTotals(foodByDate[d]).protein, 0) / loggedDays.length
     : 0
   const kcalHitDays = activeDays.filter(
-    (x) => Math.abs(x.kcal - targets.kcal) <= targets.kcal * 0.12,
+    (x) => targets.kcal > 0 && Math.abs(x.kcal - targets.kcal) <= targets.kcal * 0.12,
   ).length
   const proteinHitDays = loggedDays.filter(
-    (d) => dayTotals(foodByDate[d]).protein >= targets.protein * 0.85,
+    (d) => targets.protein > 0 && dayTotals(foodByDate[d]).protein >= targets.protein * 0.85,
   ).length
 
   /* ── 训练 ── */
   const workByDate = groupBy(workouts, (w) => w.date)
   const trainDays7 = last7.filter((d) => (workByDate[d]?.length ?? 0) > 0).length
+  const weekStart = startOfWeek(today)
+  const weekWorkouts = workouts.filter((w) => w.date >= weekStart && w.date <= today).length
   const last14d = lastNDates(14, today)
   const workouts14 = workouts.filter((w) => last14d.includes(w.date))
   const strengthSessions = workouts14.filter((w) => w.type === 'strength')
@@ -112,15 +114,20 @@ export function analyze(input: CoachInput): CoachReport {
   }
 
   /* ── 四项评分 ── */
+  const kcalRatioScore =
+    targets.kcal > 0
+      ? clamp01(1 - Math.abs(avgKcal - targets.kcal) / (targets.kcal * 0.25)) * 30
+      : 0
+  const proteinRatioScore =
+    targets.protein > 0 ? clamp01(avgProtein / targets.protein) * 25 : 0
+
   const parts: ScorePart[] = [
     {
       id: 'diet',
       label: '饮食',
       score: Math.round(
         // 记录完整度 45% + 热量贴合度 30%（日均 vs 目标，偏差 25% 归零）+ 蛋白达标 25%
-        clamp01(activeDays.length / 7) * 45 +
-          clamp01(1 - Math.abs(avgKcal - targets.kcal) / (targets.kcal * 0.25)) * 30 +
-          clamp01(avgProtein / targets.protein) * 25,
+        clamp01(activeDays.length / 7) * 45 + kcalRatioScore + proteinRatioScore,
       ),
       hint:
         activeDays.length === 0
@@ -149,7 +156,7 @@ export function analyze(input: CoachInput): CoachReport {
       id: 'habit',
       label: '坚持',
       score: Math.round(clamp01(streak / 14) * 100),
-      hint: streak > 1 ? `已连续记录 ${streak} 天` : '今天还没记录',
+      hint: streak >= 1 ? `已连续记录 ${streak} 天` : '今天还没记录',
     },
   ]
   const score = Math.round(parts.reduce((s, p) => s + p.score, 0) / parts.length)
@@ -182,6 +189,7 @@ export function analyze(input: CoachInput): CoachReport {
     stats: {
       daysLogged: loggedDays.length,
       workouts: workouts14.length,
+      weekWorkouts,
       avgKcal: Math.round(avgKcal),
       avgProtein: Math.round(avgProtein),
       weightDelta,
@@ -230,7 +238,7 @@ function buildAdvice(c: AdviceCtx): AdviceItem[] {
   }
 
   /* 2. 热量缺口方向 */
-  if (c.activeDays >= 3 && c.avgKcal > 0) {
+  if (c.activeDays >= 3 && c.avgKcal > 0 && targets.kcal > 0) {
     const diff = c.avgKcal - targets.kcal
     const pctDiff = diff / targets.kcal
     if (profile.goal === 'lose') {
@@ -297,7 +305,7 @@ function buildAdvice(c: AdviceCtx): AdviceItem[] {
         level: 'good',
         icon: 'Beef',
         title: '蛋白质吃得很到位',
-        body: `近两周有 ${c.proteinHitDays} 天达标（≥${targets.protein}g），肌肉合成条件很好，保持。`,
+        body: `近两周有 ${c.proteinHitDays} 天达到目标 85% 以上（目标 ${targets.protein}g），肌肉合成条件很好，保持。`,
       })
     }
   }
@@ -527,19 +535,40 @@ export function buildWeeklyPlan(profile: Profile): PlanDay[] {
   const days = SCHEDULES[n]
   const split = SPLITS[n]
   const plan: PlanDay[] = []
+  // 记录整周已选动作，让 4 练（上下肢 A/B）和 6 练（推拉腿 A/B）优先轮换不同动作
+  const usedWeek = new Set<string>()
 
   days.forEach((day, i) => {
     const s = split[i % split.length]
     const exercises: PlanExercise[] = []
-    const used = new Set<string>()
+    const usedDay = new Set<string>()
     for (const muscle of s.focus) {
-      const candidates = EXERCISES.filter(
-        (e) => e.muscle === muscle && !used.has(e.id) && (e.compound || s.focus.length <= 2),
+      const need = muscle === 'core' || muscle === 'arms' ? 1 : 2
+      const freshCompound = EXERCISES.filter(
+        (e) =>
+          e.muscle === muscle &&
+          !usedDay.has(e.id) &&
+          !usedWeek.has(e.id) &&
+          (e.compound || s.focus.length <= 2),
       )
-      const picks = candidates.slice(0, muscle === 'core' || muscle === 'arms' ? 1 : 2)
+      const freshAny = EXERCISES.filter(
+        (e) => e.muscle === muscle && !usedDay.has(e.id) && !usedWeek.has(e.id),
+      )
+      const fallback = EXERCISES.filter((e) => e.muscle === muscle && !usedDay.has(e.id))
+
+      const pool: typeof EXERCISES = [...freshCompound]
+      for (const item of freshAny) {
+        if (!pool.some((x) => x.id === item.id)) pool.push(item)
+      }
+      for (const item of fallback) {
+        if (!pool.some((x) => x.id === item.id)) pool.push(item)
+      }
+
+      const picks = pool.slice(0, need)
       for (const p of picks) {
-        if (used.has(p.id)) continue
-        used.add(p.id)
+        if (usedDay.has(p.id)) continue
+        usedDay.add(p.id)
+        usedWeek.add(p.id)
         exercises.push({
           exerciseId: p.id,
           name: p.name,
@@ -561,9 +590,9 @@ export function buildWeeklyPlan(profile: Profile): PlanDay[] {
     })
   })
 
-  // 减脂目标：再补 2 天有氧
+  // 减脂目标：优先在非力量训练日补最多 2 天有氧
   if (profile.goal === 'lose') {
-    const cardioDays = ['周三', '周日'].filter((d) => !days.includes(d))
+    const cardioDays = ['周三', '周日', '周六', '周四', '周二'].filter((d) => !days.includes(d))
     for (const d of cardioDays.slice(0, 2)) {
       plan.push({
         day: d,

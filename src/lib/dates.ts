@@ -90,3 +90,9 @@ export function fmtMinutes(min: number): string {
   const m = Math.round(min % 60)
   return m ? `${h} 小时 ${m} 分` : `${h} 小时`
 }
+
+/** 距离本地下一个零点还有多少毫秒（用于跨零点自动刷新日期） */
+export function msUntilMidnight(now = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 50)
+  return Math.max(1000, next.getTime() - now.getTime())
+}

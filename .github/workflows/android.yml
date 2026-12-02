@@ -46,6 +46,9 @@ jobs:
       - name: Install deps
         run: npm ci
 
+      - name: Run unit tests
+        run: npm test
+
       - name: Type check & build web
         run: npm run build
 
@@ -61,7 +64,8 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/debug/app-debug.apk "out/RepMosaic-${GITHUB_REF_NAME}.apk"
+          SAFE_REF="${GITHUB_REF_NAME//\//-}"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/RepMosaic-${SAFE_REF}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

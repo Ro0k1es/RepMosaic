@@ -122,11 +122,15 @@ export function BarChart({
   height = 100,
   target,
   color = 'var(--brand)',
+  selectedIndex,
+  onSelect,
 }: {
   data: BarDatum[]
   height?: number
   target?: number
   color?: string
+  selectedIndex?: number
+  onSelect?: (index: number) => void
 }) {
   const max = Math.max(target ?? 0, ...data.map((d) => d.value), 1)
   return (
@@ -149,44 +153,78 @@ export function BarChart({
               bottom: `${(target / max) * 100}%`,
               borderTop: '1px dashed var(--border-strong)',
               height: 0,
+              pointerEvents: 'none',
             }}
           />
         )}
         {data.map((d, i) => {
-          const h = Math.max(2, (d.value / max) * height)
-          return (
-            <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height }}>
-              <div
-                className="chart-bar"
-                style={{
-                  height: h,
-                  borderRadius: 6,
-                  background: d.highlight
-                    ? `linear-gradient(180deg, ${color}, color-mix(in srgb, ${color} 55%, transparent))`
-                    : 'var(--surface-3)',
-                  transitionDelay: `${i * 20}ms`,
-                }}
-                title={`${d.label} ${Math.round(d.value)}`}
-              />
+          const h = Math.max(4, (d.value / max) * height)
+          const active = selectedIndex != null ? i === selectedIndex : d.highlight
+          const inner = (
+            <div
+              className="chart-bar"
+              style={{
+                width: '100%',
+                height: h,
+                borderRadius: 6,
+                background: active
+                  ? `linear-gradient(180deg, ${color}, color-mix(in srgb, ${color} 55%, transparent))`
+                  : 'var(--surface-3)',
+                transitionDelay: `${i * 20}ms`,
+              }}
+              title={`${d.label} ${Math.round(d.value)}`}
+            />
+          )
+          return onSelect ? (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onSelect(i)}
+              aria-label={`查看 ${d.label} 记录`}
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'flex-end',
+                height,
+              }}
+            >
+              {inner}
+            </button>
+          ) : (
+            <div
+              key={i}
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'flex-end',
+                height,
+              }}
+            >
+              {inner}
             </div>
           )
         })}
       </div>
       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-        {data.map((d, i) => (
-          <div
-            key={i}
-            style={{
-              flex: 1,
-              textAlign: 'center',
-              fontSize: 10.5,
-              color: d.highlight ? 'var(--text)' : 'var(--text-mute)',
-              fontWeight: d.highlight ? 700 : 500,
-            }}
-          >
-            {d.label}
-          </div>
-        ))}
+        {data.map((d, i) => {
+          const active = selectedIndex != null ? i === selectedIndex : d.highlight
+          return (
+            <div
+              key={i}
+              style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: 10.5,
+                color: active ? 'var(--text)' : 'var(--text-mute)',
+                fontWeight: active ? 700 : 500,
+              }}
+            >
+              {d.label}
+            </div>
+          )
+        })}
       </div>
     </div>
   )

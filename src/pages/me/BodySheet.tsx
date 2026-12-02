@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Btn, Field, Sheet, Stepper, TextInput, useToast } from '../../components/ui'
-import { saveBodyMetric } from '../../lib/db'
+import { getProfile, saveBodyMetric, saveProfile } from '../../lib/db'
 import { fmtDateFull, todayStr } from '../../lib/dates'
 import { fmt1 } from '../../lib/nutrition'
 
@@ -65,7 +65,12 @@ export default function BodySheet({
         waistCm,
         createdAt: Date.now(),
       })
-      toast('今天的身体数据已保存')
+      const profile = await getProfile()
+      const synced = Math.abs(profile.weightKg - weight) >= 0.05
+      if (synced) {
+        await saveProfile({ ...profile, weightKg: weight })
+      }
+      toast(synced ? '身体数据已保存，已同步更新档案体重' : '今天的身体数据已保存')
       onClose()
     } catch {
       toast('保存失败，请重试')

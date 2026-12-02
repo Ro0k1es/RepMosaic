@@ -7,7 +7,7 @@
  * - 力量区块始终挂载（非当前 tab 时仅隐藏），保证训练中的会话在切换
  *   chip 时不会被卸载丢失；有氧表单与历史列表按需渲染。
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PageHead, Pill, Tabs, useToast } from '../../components/ui'
 import {
   allWorkouts,
@@ -16,7 +16,8 @@ import {
   useLiveQuery,
   workoutsBetween,
 } from '../../lib/db'
-import { startOfWeek, todayStr } from '../../lib/dates'
+import { startOfWeek } from '../../lib/dates'
+import { useTodayStr } from '../../lib/useData'
 import CardioForm from './CardioForm'
 import HistoryList from './HistoryList'
 import StrengthHome from './StrengthHome'
@@ -30,19 +31,28 @@ const TABS: { value: TrainingTab; label: string }[] = [
   { value: 'history', label: '记录' },
 ]
 
-export default function TrainingPage() {
+export default function TrainingPage({
+  onTrainingChange,
+}: {
+  onTrainingChange?: (active: boolean) => void
+}) {
   const toast = useToast()
+  const today = useTodayStr()
   const [tab, setTab] = useState<TrainingTab>('strength')
   const [training, setTraining] = useState(false)
+
+  useEffect(() => {
+    onTrainingChange?.(training)
+  }, [training, onTrainingChange])
 
   const data = useLiveQuery(async () => {
     const [all, week, profile] = await Promise.all([
       allWorkouts(),
-      workoutsBetween(startOfWeek(), todayStr()),
+      workoutsBetween(startOfWeek(today), today),
       getProfile(),
     ])
     return { all, week, profile }
-  }, [])
+  }, [today])
 
   const workouts = data?.all ?? []
   const week = data?.week ?? []

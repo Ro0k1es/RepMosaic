@@ -119,16 +119,36 @@ export interface BodyMetric {
   createdAt: number
 }
 
-/** 多模态 / 文本模型配置 */
+/** 多模态 / 文本模型配置（单配置形状，供调用层使用） */
 export interface AiConfig {
-  provider: string // 预设 id，如 'zhipu' | 'dashscope' | 'custom'
+  provider: string // 预设 id，如 'zhipu' | 'dashscope' | 'openrouter' | 'custom'
   baseUrl: string
   model: string
   apiKey: string
 }
 
+/** 单个已关联的 API 账号（可配置多个，按场景分别指定默认） */
+export interface AiAccount {
+  id: string
+  name: string // 账号别名，如「智谱免费主力」「百炼中餐」「公司中转」
+  provider: string
+  baseUrl: string
+  apiKey: string
+  model: string
+  enabled: boolean
+  supportsVision: boolean // 是否支持拍照识食（如 DeepSeek 仅文本为 false）
+  lastStatus?: 'ok' | 'error' | 'unknown'
+  lastTestedAt?: number
+  lastLatencyMs?: number
+  lastError?: string
+}
+
 export interface AppSettings {
-  ai: AiConfig
+  ai: AiConfig // 与当前默认视觉账号（或首个可用账号）保持同步，向后兼容旧版结构
+  aiAccounts?: AiAccount[]
+  visionAccountId?: string // 拍照识食默认账号 ID
+  coachAccountId?: string // AI 教练默认账号 ID
+  aiAutoFallback?: boolean // 默认 true：429/5xx/超时时自动切备用启用视觉账号
   theme: 'dark' | 'light' | 'auto'
   firstRun: boolean
 }
@@ -183,7 +203,8 @@ export interface CoachReport {
   advice: AdviceItem[]
   stats: {
     daysLogged: number
-    workouts: number
+    workouts: number // 近 14 天训练次数
+    weekWorkouts: number // 本自然周（周一至今）训练次数
     avgKcal: number
     avgProtein: number
     weightDelta: number | null

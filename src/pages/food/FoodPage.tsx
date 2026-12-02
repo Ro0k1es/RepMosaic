@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, ChevronRight, Plus, Search, Sparkles } from 'lucide-react'
 import {
   Btn,
@@ -12,14 +12,14 @@ import {
 } from '../../components/ui'
 import { BarChart, MacroBar } from '../../components/charts'
 import { go, useRoute } from '../../lib/nav'
-import { useDay, useProfile, useRecentFood, useSettings } from '../../lib/useData'
+import { useDay, useProfile, useRecentFood, useSettings, useTodayStr } from '../../lib/useData'
 import { calcTargets, dayTotals, entryTotals, fmt0 } from '../../lib/nutrition'
+import { getVisionAccounts } from '../../lib/vision'
 import {
   fmtDateCN,
   isToday,
   lastNDates,
   relativeDay,
-  todayStr,
   weekdayCN,
 } from '../../lib/dates'
 import type { FoodEntry, MealType } from '../../lib/types'
@@ -40,10 +40,20 @@ export default function FoodPage() {
   const route = useRoute()
   const profile = useProfile()
   const settings = useSettings()
+  const today = useTodayStr()
+  const prevTodayRef = useRef(today)
 
-  const [date, setDate] = useState(todayStr())
+  const [date, setDate] = useState(today)
+  useEffect(() => {
+    if (prevTodayRef.current !== today) {
+      if (date === prevTodayRef.current) setDate(today)
+      prevTodayRef.current = today
+    }
+  }, [today, date])
+
   const day = useDay(date)
   const recent = useRecentFood(7)
+  const visionAccounts = useMemo(() => getVisionAccounts(settings), [settings])
 
   /* ── 弹层状态 ── */
   const [recordOpen, setRecordOpen] = useState(false)
@@ -77,17 +87,18 @@ export default function FoodPage() {
     for (const entry of recent) {
       byDate.set(entry.date, (byDate.get(entry.date) ?? 0) + entryTotals(entry).kcal)
     }
-    const list = lastNDates(7).map((d) => ({
-      label: isToday(d) ? '今天' : weekdayCN(d).slice(1),
+    const dates = lastNDates(7, today)
+    const list = dates.map((d) => ({
+      label: d === today ? '今天' : weekdayCN(d).slice(1),
       value: byDate.get(d) ?? 0,
-      highlight: isToday(d),
+      highlight: d === today,
     }))
     const logged = list.filter((p) => p.value > 0)
     const avg = logged.length
       ? logged.reduce((sum, p) => sum + p.value, 0) / logged.length
       : 0
-    return { list, avg, loggedDays: logged.length }
-  }, [recent])
+    return { dates, list, avg, loggedDays: logged.length }
+  }, [recent, today])
 
   /* 从首页「拍照记饮食」跳过来（#/food/camera）时直接打开相机弹层 */
   useEffect(() => {
@@ -145,7 +156,7 @@ export default function FoodPage() {
         label={relativeDay(date)}
         right={
           !isToday(date) ? (
-            <Btn size="sm" variant="quiet" onClick={() => setDate(todayStr())}>
+            <Btn size="sm" variant="quiet" onClick={() => setDate(today)}>
               回到今天
             </Btn>
           ) : undefined
@@ -220,10 +231,10 @@ export default function FoodPage() {
         </div>
       </Card>
 
-      {/* ── 没配 AI Key 时的引导 ── */}
-      {!settings.ai.apiKey && (
+      {/* ── 没关联 AI 识图账号时的引导 ── */}
+      {visionAccounts.length === 0 && (
         <Card
-          onClick={() => go('me')}
+          onClick={() => go('me', 'ai')}
           style={{
             marginTop: 12,
             padding: 13,
@@ -235,10 +246,10 @@ export default function FoodPage() {
             <Sparkles size={18} style={{ color: 'var(--brand)', flexShrink: 0 }} />
             <div className="grow">
               <div className="small bold" style={{ color: 'var(--brand)' }}>
-                还没配置 AI 识别
+                还没关联 AI 识图账号
               </div>
               <div className="tiny" style={{ color: 'var(--text-dim)', marginTop: 2 }}>
-                去「我的 → AI 设置」填一个 Key，拍照就能自动算热量
+                去「我的 → AI 账号」绑定智谱（免费）或百炼账号，拍照就能自动算热量
               </div>
             </div>
             <ChevronRight size={16} style={{ color: 'var(--text-mute)', flexShrink: 0 }} />
@@ -300,9 +311,18 @@ export default function FoodPage() {
         action={<span className="tiny mute num">平均 {fmt0(trend.avg)} kcal</span>}
       >
         <Card>
-          <BarChart data={trend.list} height={96} target={targets.kcal} />
+          <BarChart
+            data={trend.list}
+            height={96}
+            target={targets.kcal}
+            selectedIndex={trend.dates.indexOf(date)}
+            onSelect={(idx) => {
+              const targetDate = trend.dates[idx]
+              if (targetDate) setDate(targetDate)
+            }}
+          />
           <div className="row between" style={{ marginTop: 10 }}>
-            <span className="tiny mute">虚线是每日目标 {fmt0(targets.kcal)} kcal</span>
+            <span className="tiny mute">点击柱子可切换日期 · 虚线为目标 {fmt0(targets.kcal)} kcal</span>
             <span className="tiny mute num">已记录 {trend.loggedDays} / 7 天</span>
           </div>
         </Card>

@@ -1,28 +1,49 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { LoaderCircle, RefreshCw, Send, Settings2, Sparkles } from 'lucide-react'
-import { Btn, Card, Pill, TextInput } from '../../components/ui'
-import { askCoach } from '../../lib/vision'
+import { Btn, Card, TextInput } from '../../components/ui'
+import { accountToConfig, askCoach, getActiveCoachAccount, getCoachAccounts } from '../../lib/vision'
 import { buildCoachContext, type CoachInput } from '../../lib/coach'
 import { useSettings } from '../../lib/useData'
 import { go } from '../../lib/nav'
 
+const QUICK_QUESTIONS = [
+  '今晚吃什么补够蛋白？',
+  '减脂卡平台期怎么办？',
+  '帮我优化本周训练安排',
+]
+
 /**
  * AI 教练（可选增强）：
- * - 未配置 apiKey：引导去「我的 → AI 设置」
- * - 调用中：按钮 loading + 骨架
- * - 成功：卡片内 pre-wrap 渲染，底部标注模型
- * - 失败：红色提示 + 重试
+ * - 未关联任何可用账号：引导去「我的 → AI 账号」
+ * - 支持在已关联的多个账号间快速切换（含 DeepSeek 纯文本模型）
+ * - 自动容灾：主账号 429/5xx 时顺序尝试其余启用账号
  */
 export default function AiCoachCard({ input }: { input: CoachInput | null }) {
   const settings = useSettings()
-  const ai = settings.ai
+  const coachAccounts = useMemo(() => getCoachAccounts(settings), [settings])
+  const defaultCoach = useMemo(() => getActiveCoachAccount(settings), [settings])
+
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [question, setQuestion] = useState('')
   const [loading, setLoading] = useState(false)
   const [answer, setAnswer] = useState('')
+  const [answeredBy, setAnsweredBy] = useState('')
   const [error, setError] = useState('')
   const [lastQuestion, setLastQuestion] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
 
-  const configured = !!ai.apiKey
+  const activeAccount = useMemo(
+    () =>
+      coachAccounts.find((a) => a.id === selectedId) ??
+      defaultCoach ??
+      coachAccounts[0] ??
+      null,
+    [coachAccounts, selectedId, defaultCoach],
+  )
+
+  useEffect(() => {
+    return () => abortRef.current?.abort()
+  }, [])
 
   async function ask(text: string) {
     const q = text.trim()
@@ -31,23 +52,59 @@ export default function AiCoachCard({ input }: { input: CoachInput | null }) {
       setError('还没有足够的数据，先记录几天再来问')
       return
     }
+    if (!activeAccount) {
+      setError('请先关联一个可用的 AI 账号')
+      return
+    }
+
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+
     setLastQuestion(q)
     setLoading(true)
     setError('')
     setAnswer('')
+    setAnsweredBy('')
+
+    const queue =
+      settings.aiAutoFallback !== false
+        ? [activeAccount, ...coachAccounts.filter((a) => a.id !== activeAccount.id)]
+        : [activeAccount]
+
+    let lastErr: Error | null = null
     try {
-      const reply = await askCoach(ai, q, buildCoachContext(input))
-      if (!reply.trim()) throw new Error('模型没有返回内容，换个模型或重试')
-      setAnswer(reply.trim())
+      const context = buildCoachContext(input)
+      for (const acc of queue) {
+        if (controller.signal.aborted) return
+        try {
+          const reply = await askCoach(accountToConfig(acc), q, context, {
+            signal: controller.signal,
+          })
+          if (!reply.trim()) {
+            lastErr = new Error('模型没有返回内容')
+            continue
+          }
+          setAnswer(reply.trim())
+          setAnsweredBy(`${acc.name} · ${acc.model}`)
+          return
+        } catch (e) {
+          lastErr = e instanceof Error ? e : new Error(String(e))
+          if (lastErr.name === 'AbortError') return
+          if (/401|403|unauthorized|invalid_api_key/i.test(lastErr.message)) break
+        }
+      }
+      throw lastErr ?? new Error('调用失败，请重试')
     } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
   }
 
-  /* ── 未配置：引导卡 ── */
-  if (!configured) {
+  /* ── 未关联账号：引导卡 ── */
+  if (!activeAccount) {
     return (
       <Card>
         <div className="row gap12" style={{ alignItems: 'flex-start' }}>
@@ -67,16 +124,16 @@ export default function AiCoachCard({ input }: { input: CoachInput | null }) {
             <Sparkles size={19} />
           </div>
           <div className="grow">
-            <div style={{ fontSize: 15, fontWeight: 700 }}>配置 AI 后可追问个性化建议</div>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>关联 AI 账号后可追问个性化建议</div>
             <div className="tiny mute" style={{ marginTop: 4, lineHeight: 1.6 }}>
-              给教练配一个模型，就能基于你的饮食、训练和体重记录直接问答，比如「晚上饿了能吃什么」。
+              支持智谱、百炼、DeepSeek、OpenRouter 等多个账号，可基于你的饮食、训练和体重记录直接问答。
             </div>
           </div>
         </div>
         <div style={{ marginTop: 12 }}>
-          <Btn block variant="primary" onClick={() => go('me')}>
+          <Btn block variant="primary" onClick={() => go('me', 'ai')}>
             <Settings2 size={16} />
-            去配置 AI
+            去关联 AI 账号
           </Btn>
         </div>
       </Card>
@@ -93,7 +150,40 @@ export default function AiCoachCard({ input }: { input: CoachInput | null }) {
           </span>
           <span style={{ fontSize: 15, fontWeight: 700 }}>问问 AI 教练</span>
         </div>
-        <Pill tone="violet">{ai.model || '未选模型'}</Pill>
+        {coachAccounts.length > 1 ? (
+          <button
+            type="button"
+            className="pill violet"
+            title="点击切换对话账号"
+            onClick={() => {
+              const idx = coachAccounts.findIndex((a) => a.id === activeAccount.id)
+              const next = coachAccounts[(idx + 1) % coachAccounts.length]
+              setSelectedId(next.id)
+            }}
+          >
+            {activeAccount.name} · {activeAccount.model} ↻
+          </button>
+        ) : (
+          <span className="pill violet">{activeAccount.model}</span>
+        )}
+      </div>
+
+      {/* 快捷追问 */}
+      <div className="row gap6" style={{ overflowX: 'auto', marginTop: 10, paddingBottom: 2 }}>
+        {QUICK_QUESTIONS.map((q) => (
+          <button
+            key={q}
+            type="button"
+            className="chip"
+            style={{ height: 30, padding: '0 11px', fontSize: 12 }}
+            onClick={() => {
+              setQuestion(q)
+              void ask(q)
+            }}
+          >
+            {q}
+          </button>
+        ))}
       </div>
 
       <form
@@ -101,7 +191,7 @@ export default function AiCoachCard({ input }: { input: CoachInput | null }) {
           e.preventDefault()
           void ask(question)
         }}
-        style={{ marginTop: 12 }}
+        style={{ marginTop: 10 }}
       >
         <div className="row gap8" style={{ alignItems: 'center' }}>
           <div className="grow">
@@ -130,7 +220,9 @@ export default function AiCoachCard({ input }: { input: CoachInput | null }) {
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
           <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.7 }}>{answer}</div>
           <div className="row between gap8" style={{ marginTop: 8 }}>
-            <span className="tiny mute">已由 {ai.model} 生成 · AI 建议仅供参考</span>
+            <span className="tiny mute">
+              由「{answeredBy || activeAccount.model}」生成 · AI 建议仅供参考
+            </span>
             <button
               type="button"
               onClick={() => void ask(lastQuestion)}

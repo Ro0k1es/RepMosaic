@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -20,6 +20,7 @@ import {
   Pill,
   Section,
   Segmented,
+  Sheet,
   Stat,
   useToast,
 } from '../../components/ui'
@@ -32,16 +33,18 @@ import {
   saveSettings,
   type BackupFile,
 } from '../../lib/db'
-import { useMetrics, useProfile, useSettings } from '../../lib/useData'
+import { go, useRoute } from '../../lib/nav'
+import { useMetrics, useProfile, useSettings, useTodayStr } from '../../lib/useData'
 import { bmi, bmiLabel, calcTargets, fmt0, fmt1 } from '../../lib/nutrition'
 import {
   GOAL_LABELS,
   type AppSettings,
   type BodyMetric,
+  type GoalType,
   type NutritionTargets,
   type Profile,
 } from '../../lib/types'
-import { addDays, lastNDates, relativeDay, todayStr } from '../../lib/dates'
+import { addDays, lastNDates, relativeDay } from '../../lib/dates'
 import ProfileSheet from './ProfileSheet'
 import BodySheet from './BodySheet'
 import AiSettingsCard from './AiSettingsCard'
@@ -57,10 +60,12 @@ const VERSION = '0.1.0'
 const REPO_URL = 'https://github.com/Ro0k1es/RepMosaic'
 
 export default function ProfilePage() {
+  const route = useRoute()
   const profile = useProfile()
   const settings = useSettings()
   const metrics = useMetrics()
   const toast = useToast()
+  const today = useTodayStr()
 
   const targets = useMemo(() => calcTargets(profile), [profile])
   const bmiValue = bmi(profile.weightKg, profile.heightCm)
@@ -71,7 +76,6 @@ export default function ProfilePage() {
   const latest = withWeight[withWeight.length - 1]
   const latestWeight = latest?.weightKg ?? profile.weightKg
 
-  const today = todayStr()
   const delta7 = weightDelta(withWeight, latest?.weightKg ?? null, addDays(today, -7))
   const delta30 = weightDelta(withWeight, latest?.weightKg ?? null, addDays(today, -30))
 
@@ -80,20 +84,33 @@ export default function ProfilePage() {
     for (const m of metrics) {
       if (m.weightKg != null) byDate.set(m.date, m.weightKg)
     }
-    return lastNDates(30).map((d) => ({ label: d, value: byDate.get(d) ?? null }))
-  }, [metrics])
+    return lastNDates(30, today).map((d) => ({ label: d, value: byDate.get(d) ?? null }))
+  }, [metrics, today])
 
   const history = useMemo(() => [...metrics].reverse().slice(0, 10), [metrics])
   const validPoints = points.filter((p) => p.value != null).length
 
-  /* ── 弹层状态 ── */
+  /* ── 弹层与锚点状态 ── */
   const [profileOpen, setProfileOpen] = useState(false)
   const [bodyOpen, setBodyOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
   const [deleteId, setDeleteId] = useState<number | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportIncludeKeys, setExportIncludeKeys] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [pending, setPending] = useState<BackupFile | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const aiAnchorRef = useRef<HTMLDivElement | null>(null)
+
+  /* 从拍照或教练引导跳到 #/me/ai 时，自动滚动至 AI 账号卡片 */
+  useEffect(() => {
+    if (route.param !== 'ai') return
+    const t = window.setTimeout(() => {
+      aiAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      go('me')
+    }, 80)
+    return () => window.clearTimeout(t)
+  }, [route.param])
 
   /* ── 主题 ── */
   async function changeTheme(theme: AppSettings['theme']) {
@@ -105,9 +122,9 @@ export default function ProfilePage() {
   }
 
   /* ── 导出备份 ── */
-  async function handleExport() {
+  async function handleExport(includeApiKeys: boolean) {
     try {
-      const data = await exportBackup()
+      const data = await exportBackup({ includeApiKeys })
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -117,7 +134,8 @@ export default function ProfilePage() {
       a.click()
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1500)
-      toast('备份已导出')
+      setExportOpen(false)
+      toast(includeApiKeys ? '已导出完整备份（含 API Key）' : '已导出脱敏备份（不含 API Key）')
     } catch {
       toast('导出失败，请重试')
     }
@@ -142,8 +160,12 @@ export default function ProfilePage() {
   async function handleImport() {
     if (!pending) return
     try {
-      await importBackup(pending, 'replace')
-      toast('备份已导入')
+      const { missingKeysCount } = await importBackup(pending, 'replace')
+      toast(
+        missingKeysCount > 0
+          ? `备份已导入；有 ${missingKeysCount} 个 AI 账号需去「AI 账号」补填 Key`
+          : '备份已导入',
+      )
     } catch (err) {
       toast(err instanceof Error ? `导入失败：${err.message}` : '导入失败')
     }
@@ -345,8 +367,8 @@ export default function ProfilePage() {
             </div>
 
             <div className="row gap8">
-              <DeltaChip label="7 天前" delta={delta7} />
-              <DeltaChip label="30 天前" delta={delta30} />
+              <DeltaChip label="7 天前" delta={delta7} goal={profile.goal} />
+              <DeltaChip label="30 天前" delta={delta30} goal={profile.goal} />
             </div>
           </div>
 
@@ -412,10 +434,12 @@ export default function ProfilePage() {
         </Card>
       </Section>
 
-      {/* ═══════════ AI 设置 ═══════════ */}
-      <Section title="AI 设置" action={<span className="tiny mute">拍照识食 / 教练问答</span>}>
-        <AiSettingsCard settings={settings} />
-      </Section>
+      {/* ═══════════ AI 账号 ═══════════ */}
+      <div ref={aiAnchorRef}>
+        <Section title="AI 账号" action={<span className="tiny mute">拍照识食 / 教练问答</span>}>
+          <AiSettingsCard settings={settings} />
+        </Section>
+      </div>
 
       {/* ═══════════ 外观 ═══════════ */}
       <Section title="外观">
@@ -465,8 +489,11 @@ export default function ProfilePage() {
             color="var(--blue)"
             bg="var(--blue-soft)"
             title="导出备份"
-            sub="生成 JSON 文件保存到手机"
-            onClick={() => void handleExport()}
+            sub="生成 JSON 文件保存到手机（默认脱敏不含 Key）"
+            onClick={() => {
+              setExportIncludeKeys(false)
+              setExportOpen(true)
+            }}
           />
           <ActionRow
             icon={<Upload size={16} />}
@@ -530,6 +557,51 @@ export default function ProfilePage() {
       <ProfileSheet open={profileOpen} profile={profile} onClose={() => setProfileOpen(false)} />
 
       <BodySheet open={bodyOpen} defaultWeight={latestWeight} onClose={() => setBodyOpen(false)} />
+
+      <Sheet
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="导出备份"
+        footer={
+          <>
+            <Btn block variant="quiet" onClick={() => setExportOpen(false)}>
+              取消
+            </Btn>
+            <Btn block variant="primary" onClick={() => void handleExport(exportIncludeKeys)}>
+              导出 JSON
+            </Btn>
+          </>
+        }
+      >
+        <div className="small muted" style={{ lineHeight: 1.65 }}>
+          将饮食记录、训练记录、体重趋势、个人档案与 AI 模型结构打包为 JSON 文件。
+        </div>
+        <div
+          className="row between gap12"
+          style={{
+            padding: '12px 14px',
+            borderRadius: 14,
+            background: 'var(--surface-2)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          <div className="grow">
+            <div className="small bold">同时包含 API Key</div>
+            <div className="tiny mute" style={{ marginTop: 2 }}>
+              仅建议在自己换机迁移时勾选；分享给他人时请保持关闭以免泄露私钥
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={exportIncludeKeys}
+            onClick={() => setExportIncludeKeys((v) => !v)}
+            className={`chip ${exportIncludeKeys ? 'active' : ''}`}
+          >
+            {exportIncludeKeys ? '包含' : '脱敏'}
+          </button>
+        </div>
+      </Sheet>
 
       <ConfirmSheet
         open={importOpen}
@@ -598,7 +670,15 @@ function MacroStat({ label, value, color }: { label: string; value: number; colo
   )
 }
 
-function DeltaChip({ label, delta }: { label: string; delta: number | null }) {
+function DeltaChip({
+  label,
+  delta,
+  goal,
+}: {
+  label: string
+  delta: number | null
+  goal: GoalType
+}) {
   if (delta == null) {
     return (
       <div
@@ -618,8 +698,10 @@ function DeltaChip({ label, delta }: { label: string; delta: number | null }) {
 
   const flat = Math.abs(delta) < 0.05
   const down = delta < 0
-  const color = flat ? 'var(--text-mute)' : down ? 'var(--green)' : 'var(--yellow)'
-  const bg = flat ? 'var(--surface-2)' : down ? 'var(--green-soft)' : 'var(--yellow-soft)'
+  const good =
+    goal === 'lose' ? down : goal === 'gain' ? delta > 0 : Math.abs(delta) <= 0.5
+  const color = flat ? 'var(--text-mute)' : good ? 'var(--green)' : 'var(--yellow)'
+  const bg = flat ? 'var(--surface-2)' : good ? 'var(--green-soft)' : 'var(--yellow-soft)'
 
   return (
     <div

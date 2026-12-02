@@ -42,6 +42,7 @@ export interface EditableItem extends NutritionValues {
   name: string
   grams: number
   per100: NutritionPer100
+  confidence?: number
 }
 
 /** 保留 1 位小数 */
@@ -108,6 +109,7 @@ export function editableFromRecognized(item: RecognizedItem): EditableItem {
     protein: round1(item.protein),
     carbs: round1(item.carbs),
     fat: round1(item.fat),
+    confidence: item.confidence,
   }
 }
 
@@ -118,7 +120,26 @@ export function applyGrams(item: EditableItem, grams: number): EditableItem {
     name: item.name,
     grams: g,
     per100: item.per100,
+    confidence: item.confidence,
     ...scalePer100(item.per100, g),
+  }
+}
+
+/** 补加或修正热量时重算每 100g 系数（蛋白/碳水/脂肪按原比例微调或保留） */
+export function applyKcal(item: EditableItem, kcal: number): EditableItem {
+  const nextKcal = Math.round(clampNumber(kcal, 0, 5000))
+  const ratio = item.kcal > 0 ? nextKcal / item.kcal : 1
+  const nextValues: NutritionValues = {
+    kcal: nextKcal,
+    protein: item.kcal > 0 ? round1(item.protein * ratio) : item.protein,
+    carbs: item.kcal > 0 ? round1(item.carbs * ratio) : item.carbs,
+    fat: item.kcal > 0 ? round1(item.fat * ratio) : item.fat,
+    fiber: item.fiber,
+  }
+  return {
+    ...item,
+    ...nextValues,
+    per100: per100From(item.grams || 100, nextValues),
   }
 }
 

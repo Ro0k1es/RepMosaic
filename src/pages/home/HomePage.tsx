@@ -3,14 +3,24 @@ import { Camera, ChevronRight, Dumbbell, Flame, Scale, Sparkles, TrendingDown, T
 import { PageHead, Ring, Progress, Stat, Card, Section, Empty } from '../../components/ui'
 import { LineChart } from '../../components/charts'
 import { go } from '../../lib/nav'
-import { useCoachInput, useDay, useMetrics, useProfile } from '../../lib/useData'
+import { useCoachInput, useDay, useMetrics, useProfile, useTodayStr } from '../../lib/useData'
 import { calcTargets, dayTotals, fmt0, fmt1, totalVolume, workoutKcal } from '../../lib/nutrition'
 import { analyze, buildWeeklyPlan, todayPlan } from '../../lib/coach'
-import { fmtDateCN, todayStr, weekdayCN } from '../../lib/dates'
+import { fmtDateCN, weekdayCN } from '../../lib/dates'
+import type { GoalType } from '../../lib/types'
+
+function weightDeltaTone(delta: number, goal: GoalType): { color: string; bg: string } {
+  if (Math.abs(delta) < 0.05) return { color: 'var(--text-mute)', bg: 'var(--surface-2)' }
+  const good =
+    goal === 'lose' ? delta < 0 : goal === 'gain' ? delta > 0 : Math.abs(delta) <= 0.5
+  return good
+    ? { color: 'var(--green)', bg: 'var(--green-soft)' }
+    : { color: 'var(--yellow)', bg: 'var(--yellow-soft)' }
+}
 
 export default function HomePage() {
   const profile = useProfile()
-  const today = todayStr()
+  const today = useTodayStr()
   const day = useDay(today)
   const metrics = useMetrics()
   const coachInput = useCoachInput()
@@ -246,19 +256,22 @@ export default function HomePage() {
                 {fmt1(latestWeight)}
               </span>
               <span className="small mute">kg</span>
-              {weightDelta != null && (
-                <span
-                  className="pill"
-                  style={{
-                    marginLeft: 6,
-                    color: weightDelta === 0 ? 'var(--text-mute)' : weightDelta < 0 ? 'var(--green)' : 'var(--yellow)',
-                    background: weightDelta === 0 ? 'var(--surface-2)' : weightDelta < 0 ? 'var(--green-soft)' : 'var(--yellow-soft)',
-                  }}
-                >
-                  {weightDelta < 0 ? <TrendingDown size={12} /> : <TrendingUp size={12} />}
-                  {Math.abs(weightDelta).toFixed(1)} kg
-                </span>
-              )}
+              {weightDelta != null && (() => {
+                const tone = weightDeltaTone(weightDelta, profile.goal)
+                return (
+                  <span
+                    className="pill"
+                    style={{
+                      marginLeft: 6,
+                      color: tone.color,
+                      background: tone.bg,
+                    }}
+                  >
+                    {weightDelta < 0 ? <TrendingDown size={12} /> : <TrendingUp size={12} />}
+                    {Math.abs(weightDelta).toFixed(1)} kg
+                  </span>
+                )
+              })()}
             </div>
             <div className="tiny mute">
               目标 <b style={{ color: 'var(--text)' }} className="num">{fmt1(profile.goalWeightKg)}</b> kg
@@ -336,7 +349,7 @@ export default function HomePage() {
       <Section title="本周">
         <Card>
           <div className="grid-3">
-            <Stat label="训练" value={report?.stats.workouts ?? 0} unit="次" align="center" />
+            <Stat label="本周训练" value={report?.stats.weekWorkouts ?? 0} unit="次" align="center" />
             <Stat label="平均摄入" value={fmt0(report?.stats.avgKcal ?? 0)} unit="kcal" align="center" />
             <Stat
               label="连续记录"
@@ -350,11 +363,15 @@ export default function HomePage() {
             <div className="row between tiny mute" style={{ marginBottom: 6 }}>
               <span>本周训练进度</span>
               <span className="num">
-                {report ? Math.min(profile.weeklyTarget, Math.round((report.parts[1].score / 100) * profile.weeklyTarget)) : 0}
-                /{profile.weeklyTarget}
+                {report?.stats.weekWorkouts ?? 0}/{profile.weeklyTarget}
               </span>
             </div>
-            <Progress value={report?.parts[1].score ?? 0} color="var(--brand)" thin />
+            <Progress
+              value={report?.stats.weekWorkouts ?? 0}
+              cap={Math.max(1, profile.weeklyTarget)}
+              color="var(--brand)"
+              thin
+            />
           </div>
         </Card>
       </Section>
