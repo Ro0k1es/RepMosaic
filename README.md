@@ -1,0 +1,143 @@
+# RepMosaic
+
+> 个人向的 **健身 + 饮食** Android App：拍一张照片就能算热量，力量/有氧训练随手记，再根据你自己的数据给出该怎么练、怎么吃的建议。
+>
+> 数据 100% 存在手机本地，不注册、不上传、不联网也能用（除了「拍照识别」这一步要调用你配置的 AI 接口）。
+
+<p align="center">
+  <img src="docs/images/icon.png" width="96" alt="RepMosaic" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/Ro0k1es/RepMosaic/actions/workflows/android.yml"><img src="https://github.com/Ro0k1es/RepMosaic/actions/workflows/android.yml/badge.svg" alt="Build APK" /></a>
+  <img src="https://img.shields.io/badge/Android-6.0%2B-3ddc84.svg" alt="Android 6.0+" />
+  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT" />
+</p>
+
+---
+
+## 这是什么
+
+训记、薄荷这类 App 的功能我只需要三块，剩下的全是社交和广告。所以自己写了一个：
+
+| 模块 | 能力 |
+|---|---|
+| 🍱 **饮食** | 拍照 → 多模态 AI 识别菜名与份量 → 可逐项改克数 → 按早餐/午餐/晚餐/加餐记录；内置 339 条中国常见食物库（含家常菜/外卖/奶茶）；7 天热量趋势 |
+| 🏋️ **训练** | 力量训练：101 个动作库、按组记重量×次数、组间自动休息计时、训练容量/PR 统计；有氧：24 个项目的 MET 消耗估算（可填心率做 Keytel 修正） |
+| 🧭 **建议** | Mifflin-St Jeor 算 BMR/TDEE、按目标算宏量；四项评分（饮食/训练/体重/坚持）+ 规则引擎给建议；按「每周几练 + 目标」生成周计划；可选 AI 教练追问 |
+
+
+## 界面
+
+<p align="center">
+  <img src="docs/images/home.jpg" width="24%" alt="首页" />
+  <img src="docs/images/food.jpg" width="24%" alt="饮食" />
+  <img src="docs/images/training.jpg" width="24%" alt="训练" />
+  <img src="docs/images/coach.jpg" width="24%" alt="建议" />
+</p>
+<p align="center">
+  <img src="docs/images/record.jpg" width="24%" alt="记录饮食" />
+  <img src="docs/images/picker.jpg" width="24%" alt="选动作" />
+  <img src="docs/images/me.jpg" width="24%" alt="我的" />
+</p>
+
+## 下载安装
+
+去 [Releases](https://github.com/Ro0k1es/RepMosaic/releases) 下载最新的 `app-debug.apk`，传到手机安装即可（首次需允许「安装未知来源应用」）。
+
+想自己编译见下方 [构建](#构建-apk)。
+
+## 拍照识别怎么配
+
+识别走 OpenAI 兼容的多模态接口，Key 只存在你手机本地（IndexedDB），换手机/清数据会丢，记得导出备份。
+
+推荐顺序：
+
+1. **智谱 GLM-4.6V-Flash（默认，免费）**
+   `https://open.bigmodel.cn` 手机号注册 → 控制台创建 API Key → 粘贴到 App「我的 → AI 识别设置」。
+   模型名 `glm-4.6v-flash`，永久免费，中文识别够用。
+2. **阿里云百炼 Qwen（有 100 万 token 免费额度）**
+   Base URL `https://dashscope.aliyuncs.com/compatible-mode/v1`，模型 `qwen3.8-omni-flash`。中餐/外卖识别更准，一张图约 0.002 元。
+3. 其它：豆包 Seed、Gemini、OpenAI、Kimi 或任意中转站，都只要填 Base URL + 模型名 + Key。
+
+> 没有 Key 也能用：食物库搜索、手动记录、全部训练功能都不依赖 AI。
+
+## 开发
+
+```bash
+npm install
+npm run dev        # 起本地开发服务（默认 http://localhost:5173）
+```
+
+浏览器里能跑全部功能（拍照识别在网页端受 CORS 限制，部分供应商可能被拦；打成 APK 后走原生 HTTP 没有这个问题）。
+
+## 构建 APK
+
+### 方式一：GitHub Actions（推荐）
+
+推代码 / 打 tag 自动构建，产物在 Actions 的 artifacts 里；打 `v*` tag 会自动发 Release。
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+### 方式二：本地构建
+
+依赖：**JDK 21** + **Android SDK（platform 35 / build-tools 35.0.0）**。
+
+```bash
+npm run apk
+# 等价于：npm run build && npx cap sync android && cd android && ./gradlew assembleDebug
+# 产物：android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+本仓库作者是在 macOS 上用一套**完全装在项目内 `.toolchain/` 的** JDK + Android SDK 构建的（不污染系统环境），脚本见 `scripts/env.sh`、`scripts/build-apk.sh`。
+
+## 技术栈
+
+- **前端**：React 19 + TypeScript + Vite 8，手写 CSS 设计系统（无 UI 框架、无 Tailwind），lucide 图标
+- **数据**：Dexie / IndexedDB，本地优先；`liveQuery` 驱动 UI 自动刷新
+- **打包**：Capacitor 7（WebView + 原生 HTTP 插件），minSdk 23 / targetSdk 35
+- **AI**：OpenAI 兼容 `/chat/completions`，图片走 base64 data URL，原生环境用 `CapacitorHttp` 绕开 CORS
+
+```
+src/
+├── lib/            # 数据模型、Dexie 层、营养计算、建议引擎、AI 客户端、导航
+├── data/           # 食物库（339 条）/ 动作库（101 个 + 24 项有氧 MET）
+├── components/     # UI 组件（卡片/弹层/环形进度/图表）
+├── pages/
+│   ├── home/       # 今日总览
+│   ├── food/       # 饮食记录（拍照 → 识别 → 编辑 → 保存）
+│   ├── training/   # 力量训练 / 有氧 / 历史
+│   ├── coach/      # 评分、建议、周计划、AI 追问
+│   └── me/         # 档案、体重、AI 设置、备份
+├── styles/         # 设计 token 与全局样式
+└── android/        # Capacitor 生成的 Android 工程
+```
+
+## 建议引擎怎么算的
+
+- **BMR**：Mifflin-St Jeor；**TDEE** = BMR × 活动系数（1.2~1.9）
+- **目标热量**：减脂 −18%，增肌 +12%，维持 0；下限兜底 `BMR × 1.1`
+- **宏量**：蛋白质 1.6~2.0 g/kg（按目标），脂肪 25~27% 热量，碳水吃剩余
+- **有氧消耗**：`MET × 3.5 × 体重 / 200 × 分钟`，填了平均心率则用 Keytel 公式并夹到 ±40% 区间
+- **力量消耗**：有效训练时长 × MET 5.0
+- **建议规则**：热量缺口是否合理、蛋白质是否达标、训练频率 vs 目标、肌群是否偏科、有氧与力量配比、体重变化速率、记录连续性……每条都带「为什么」和具体动作
+
+## 隐私
+
+- 没有账号系统，没有服务器，没有统计 SDK
+- 所有记录存在本机 IndexedDB；卸载 App / 清数据即丢失 → **「我的 → 数据管理」可导出 JSON 备份**
+- 拍照识别时，图片（压缩到长边 1024px）会发给你自己配置的 AI 服务商，除此之外不上传任何东西
+
+## Roadmap
+
+- [ ] 训练动作自定义、训练模板保存
+- [ ] 组间休息语音/震动提醒
+- [ ] 周/月报导出为图片
+- [ ] 体脂/围度趋势与体态对比图
+- [ ] 桌面小组件（今日热量环）
+
+## License
+
+MIT

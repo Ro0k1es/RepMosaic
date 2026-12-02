@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RepMosaic</string>
+    <string name="title_activity_main">RepMosaic</string>
+    <string name="package_name">com.ro0k1es.repmosaic</string>
+    <string name="custom_url_scheme">com.ro0k1es.repmosaic</string>
+</resources>
