@@ -43,7 +43,7 @@
 
 ## 下载安装
 
-**[⬇️ 下载 RepMosaic v0.1.0 APK](https://github.com/Ro0k1es/RepMosaic/releases/download/v0.1.0/app-debug.apk)**（5.3 MB）
+**[⬇️ 下载 RepMosaic v0.2.0 APK](https://github.com/Ro0k1es/RepMosaic/releases/download/v0.2.0/RepMosaic-v0.2.0.apk)**（约 6.0 MB）
 
 传到手机点开安装即可（首次需允许「安装未知来源应用」）。更多版本见 [Releases](https://github.com/Ro0k1es/RepMosaic/releases)。
 
@@ -83,7 +83,7 @@ npm run dev        # 起本地开发服务（默认 http://localhost:5173）
 推代码 / 打 tag 自动构建，产物在 Actions 的 artifacts 里；打 `v*` tag 会自动发 Release。
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 ### 方式二：本地构建

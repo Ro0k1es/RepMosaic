@@ -56,7 +56,7 @@ const BMI_TONE: Record<string, string> = {
   blue: 'var(--blue)',
 }
 
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 const REPO_URL = 'https://github.com/Ro0k1es/RepMosaic'
 
 export default function ProfilePage() {
