@@ -30,8 +30,18 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK
+        run: |
+          # GitHub 的 ubuntu runner 自带 Android SDK，这里只做兜底
+          if [ -z "$ANDROID_HOME" ] && [ -d "$HOME/android-sdk" ]; then
+            echo "ANDROID_HOME=$HOME/android-sdk" >> $GITHUB_ENV
+          fi
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          SDKMANAGER="$(dirname "$(command -v sdkmanager 2>/dev/null || echo /nonexistent)")/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          fi
 
       - name: Install deps
         run: npm ci
