@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   CircleCheck,
@@ -73,6 +73,7 @@ export default function AccountSheet({
   const [fetchingModels, setFetchingModels] = useState(false)
   const [fetchedModels, setFetchedModels] = useState<string[]>([])
   const [modelQuery, setModelQuery] = useState('')
+  const modelsRequest = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
 
@@ -118,10 +119,22 @@ export default function AccountSheet({
     setModelQuery('')
     setSaving(false)
     setFormError('')
+    return () => {
+      modelsRequest.current?.abort()
+      modelsRequest.current = null
+    }
   }, [open, initial, initialPresetId])
 
   const preset = getPreset(provider)
   const needKey = requiresApiKey(provider, baseUrl)
+
+  function clearModelList() {
+    modelsRequest.current?.abort()
+    modelsRequest.current = null
+    setFetchingModels(false)
+    setFetchedModels([])
+    setModelQuery('')
+  }
 
   function pickProvider(id: string) {
     const p = getPreset(id)
@@ -132,32 +145,36 @@ export default function AccountSheet({
       setSupportsVision(p.supportsVision !== false)
       if (!nameDirty) setName(presetShortName(id))
     }
-    setFetchedModels([])
-    setModelQuery('')
+    clearModelList()
     setTestResult(null)
     setFormError('')
   }
 
   const candidateModels = useMemo(() => {
-    const list = Array.from(new Set([...(preset?.models ?? []), ...fetchedModels]))
+    const list = fetchedModels.length ? fetchedModels : (preset?.models ?? [])
     const q = modelQuery.trim().toLowerCase()
     if (!q) return list
     return list.filter((m) => m.toLowerCase().includes(q))
   }, [preset, fetchedModels, modelQuery])
 
   async function handleFetchModels() {
-    if (fetchingModels) return
+    if (modelsRequest.current) return
+    const request = new AbortController()
+    modelsRequest.current = request
     setFetchingModels(true)
     setFormError('')
     try {
-      const list = await fetchAccountModels({ provider, baseUrl, apiKey })
+      const list = await fetchAccountModels({ provider, baseUrl, apiKey }, request.signal)
+      if (request.signal.aborted) return
       setFetchedModels(list)
-      toast(`拉取到 ${list.length} 个可用模型`)
+      setModelQuery('')
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      toast(msg)
+      if (!request.signal.aborted) toast(e instanceof Error ? e.message : String(e))
     } finally {
-      setFetchingModels(false)
+      if (modelsRequest.current === request) {
+        modelsRequest.current = null
+        setFetchingModels(false)
+      }
     }
   }
 
@@ -322,6 +339,7 @@ export default function AccountSheet({
           value={apiKey}
           onChange={(v) => {
             setApiKey(v)
+            clearModelList()
             setTestResult(null)
           }}
           type={showKey ? 'text' : 'password'}
@@ -380,6 +398,7 @@ export default function AccountSheet({
           value={baseUrl}
           onChange={(v) => {
             setBaseUrl(v)
+            clearModelList()
             setTestResult(null)
           }}
           placeholder="https://api.example.com/v1"
@@ -409,6 +428,11 @@ export default function AccountSheet({
           </span>
         }
       >
+        {fetchedModels.length > 0 && (
+          <div className="tiny mute">
+            接口返回 {fetchedModels.length} 个模型，选中后可测试连接。
+          </div>
+        )}
         {fetchedModels.length > 8 && (
           <TextInput
             value={modelQuery}
@@ -418,9 +442,9 @@ export default function AccountSheet({
           />
         )}
         {candidateModels.length > 0 && (
-          <div style={{ maxHeight: 112, overflowY: 'auto' }}>
+          <div style={{ maxHeight: 168, overflowY: 'auto' }}>
             <Chips
-              options={candidateModels.slice(0, 24).map((m) => ({ value: m, label: m }))}
+              options={candidateModels.map((m) => ({ value: m, label: m }))}
               value={model}
               onChange={(m) => {
                 setModel(m)
@@ -428,6 +452,9 @@ export default function AccountSheet({
               }}
             />
           </div>
+        )}
+        {fetchedModels.length > 0 && candidateModels.length === 0 && (
+          <div className="tiny mute">没有匹配的模型</div>
         )}
         <TextInput
           value={model}
