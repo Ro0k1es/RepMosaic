@@ -47,11 +47,11 @@
 
 传到手机点开安装即可（首次需允许「安装未知来源应用」）。更多版本见 [Releases](https://github.com/Ro0k1es/RepMosaic/releases)；本次食物库升级内容见 [CHANGELOG.md](CHANGELOG.md)。
 
-要求 Android 6.0+。从 v0.2.2 开始，GitHub Release 的正式 APK 使用固定签名，后续可直接覆盖更新并保留本机数据。
+要求 Android 6.0+。从 v0.3.0 开始，GitHub Release 的正式 APK 使用固定签名，后续可直接覆盖更新并保留本机数据。
 
 ### 备份与旧版迁移
 
-- v0.2.2 起，在「我的 → 数据管理 → 导出备份」中选「导出 JSON」，再在 Android 系统窗口里选择一个公共位置，例如「内部存储 → Download」。App 提示「备份已保存到你选择的位置」后，可在手机文件管理器中找到 `repmosaic-backup-YYYYMMDD.json`，也可在「数据管理 → 导入备份」中选中同一个文件。
+- v0.3.0 起，在「我的 → 数据管理 → 导出备份」中选「导出 JSON」，再在 Android 系统窗口里选择一个公共位置，例如「内部存储 → Download」。App 提示「备份已保存到你选择的位置」后，可在手机文件管理器中找到 `repmosaic-backup-YYYYMMDD.json`，也可在「数据管理 → 导入备份」中选中同一个文件。
 - 从 v0.2.1 或更早的版本迁移时，遇到签名冲突请先保留旧 App，找到并确认已有 JSON 备份，再卸载旧版、安装正式版并导入。早期 Android 版本的导出提示只确认发起了浏览器下载，无法确认文件落盘。
 - 找不到已有 JSON 时，可在手机打开旧调试版并授权 USB 调试，然后在安装 ADB、Node.js 22+ 的电脑上执行下面的命令。项目工具链中的 ADB 可通过 `source scripts/env.sh` 加入 Bash 的 PATH。备份默认去掉 API Key，个人迁移需要携带时加上 `--include-api-keys`，并妥善保管文件。
 
@@ -75,6 +75,8 @@ node scripts/recover-android-backup.mjs ~/Downloads/repmosaic-recovered.json
    支持硅基流动 SiliconFlow、OpenRouter（支持浏览器 PKCE 一键授权绑定）、火山方舟豆包 Seed、DeepSeek（纯文本专供 AI 教练）、本地 Ollama（免 Key）以及任意中转站 / one-api。
 
 > 没有 Key 也能用：食物库搜索、手动记录、全部训练功能都不依赖 AI。
+
+「我的 → AI 账号 → Qoder 官网 · 企业登录」可打开 Qoder 官方登录页，用学校邮箱进入组织登录流程。RepMosaic 内绑定 Qoder 和设为默认 AI 还需要第三方授权回调与推理权限。 [Qoder 企业单点登录](https://docs.qoder.cn/product-overview/single-point-verification)
 
 ## 开发
 
