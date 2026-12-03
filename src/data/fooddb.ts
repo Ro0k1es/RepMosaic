@@ -1,10 +1,12 @@
 // RepMosaic · 食物营养数据库
 //
-// 两部分数据：
+// 数据来源：
 //   1) CURATED_FOODS（339 条）：家常菜、外卖/快餐与常见食材，按每 100g 成品估算，
 //      含烹调油/糖/勾芡；来自公开营养标示与《中国居民膳食指南》配套数据。
 //   2) 中国食物成分表标准版（第 6 版）条目（由 cfct6.json 生成）：基础食材与生鲜，
 //      数值为每 100g 可食部；来源与许可见 data/food-composition/README.md。
+//   3) 每日食光开源菜谱（由 everyday_food.json 生成）：家常菜、主食与小吃，
+//      按原菜谱的份量折算每 100g 成品，保留原始估算口径。
 //
 // 单位：能量 kcal/100g，蛋白质/碳水/脂肪/膳食纤维 g/100g；数值最多保留 1 位小数。
 // 标准库条目遵循原表，不强行用 4/4/9 系数反推热量；啤酒等含酒精食物也不参与该校验。
@@ -15,13 +17,20 @@
 // 首字母搜索（如输入 jxr / jx 可命中「鸡胸肉」）。
 
 import CFCT6_DATA from './cfct6.json'
+import EVERYDAY_DATA from './everyday_food.json'
 import PINYIN_EXTRA from './pinyin_extra.json'
 
 export type FoodCategory =
   | '主食' | '肉蛋' | '水产' | '豆制品' | '奶制品' | '蔬菜'
   | '水果' | '坚果' | '零食' | '饮料' | '菜肴' | '快餐' | '调味'
 
-export type FoodSource = 'curated' | 'cfct6'
+export type FoodSource = 'curated' | 'cfct6' | 'everyday'
+
+export const FOOD_SOURCE_LABELS: Record<FoodSource, string> = {
+  curated: '常见',
+  cfct6: '成分表',
+  everyday: '食谱估算',
+}
 
 export interface FoodRecord {
   id: string                 // 稳定 slug，如 'rice_cooked'
@@ -30,7 +39,7 @@ export interface FoodRecord {
   category: FoodCategory
   per100g: { kcal: number; protein: number; carbs: number; fat: number; fiber?: number }
   serving?: { label: string; grams: number }
-  source: FoodSource         // curated = 家常菜/外卖估算；cfct6 = 中国食物成分表
+  source: FoodSource
 }
 
 /** 手写常见食物库（339 条）：家常菜、外卖、快餐与高频食材 */
@@ -2783,16 +2792,45 @@ for (let index = 0; index < CFCT6.foods.length; index += 1) {
   STANDARD_FOODS.push(food)
 }
 
-/** 完整食物库：手写常见食物在前，标准成分表在后。 */
+type EverydayRow = [
+  id: string, name: string, category: FoodCategory, grams: number,
+  kcal: number, protein: number, carbs: number, fat: number,
+]
+
+const everydayKeys = new Set(CURATED_KEYS)
+for (const food of STANDARD_FOODS) {
+  everydayKeys.add(lookupKey(food.name))
+  for (const alias of food.alias ?? []) everydayKeys.add(lookupKey(alias))
+}
+
+const EVERYDAY_FOODS: FoodRecord[] = []
+for (const row of EVERYDAY_DATA.foods as EverydayRow[]) {
+  const [id, name, category, grams, kcal, protein, carbs, fat] = row
+  const key = lookupKey(name)
+  if (everydayKeys.has(key)) continue
+  everydayKeys.add(key)
+  EVERYDAY_FOODS.push({
+    id: `everyday_${id}`,
+    name,
+    category,
+    per100g: { kcal, protein, carbs, fat },
+    serving: { label: '食谱份量', grams },
+    source: 'everyday',
+  })
+}
+
+/** 完整食物库按常见食物、标准成分表及开源食谱的顺序合并。 */
 export const FOOD_DB: FoodRecord[] = [
   ...CURATED_FOODS.map((food) => ({ ...food, source: 'curated' as const })),
   ...STANDARD_FOODS,
+  ...EVERYDAY_FOODS,
 ]
 
 export const FOOD_DB_META = {
   total: FOOD_DB.length,
   standard: STANDARD_FOODS.length,
   curated: CURATED_FOODS.length,
+  everyday: EVERYDAY_FOODS.length,
   sourceLabel: '中国食物成分表（第 6 版）',
   sourceShort: '成分表第6版',
   snapshot: CFCT6.source,
@@ -2871,8 +2909,9 @@ const PY_INITIALS: Record<string, string> = (() => {
       map[ch] = initial
     }
   }
-  // 成分表新增汉字的声母，由 scripts/build_food_db.py 生成；不覆盖手写表。
-  for (const [ch, initial] of Object.entries(PINYIN_EXTRA)) {
+  // 用数据快照补充原拼音表未覆盖的汉字。
+  const extraInitials = { ...EVERYDAY_DATA.pinyin, ...PINYIN_EXTRA }
+  for (const [ch, initial] of Object.entries(extraInitials)) {
     if (!map[ch]) map[ch] = initial
   }
   return map

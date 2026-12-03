@@ -18,12 +18,19 @@ import {
   FOOD_CATEGORIES,
   FOOD_CATEGORY_COUNTS,
   FOOD_DB_META,
+  FOOD_SOURCE_LABELS,
   countFoods,
   searchFoods,
   type FoodCategory,
   type FoodRecord,
 } from '../../data/fooddb'
 import { MEAL_ORDER, guessMeal, scalePer100 } from './foodMath'
+
+const SOURCE_NOTES = {
+  cfct6: '来源：《中国食物成分表》标准版（第 6 版）。带骨或带壳食材按可食部分称重。',
+  curated: '来源：常见食物库。烹调用油、糖和份量会影响实际数值。',
+  everyday: '来源：每日食光开源菜谱。按该做法估算每 100g 成品，份量可按实称重量调整。',
+}
 
 /**
  * 搜索食物库：
@@ -202,7 +209,7 @@ export default function SearchSheet({
                   <div className="row-main">
                     <div className="row-title">{food.name}</div>
                     <div className="row-sub">
-                      {food.category} · {food.source === 'cfct6' ? '成分表' : '常见'}
+                      {food.category} · {FOOD_SOURCE_LABELS[food.source]}
                       {food.serving ? ` · ${food.serving.label} ${food.serving.grams}g` : ''}
                     </div>
                   </div>
@@ -251,7 +258,7 @@ export default function SearchSheet({
               </span>
               <span className="pill">{picked.category}</span>
               <span className={`pill ${picked.source === 'cfct6' ? 'blue' : 'brand'}`}>
-                {picked.source === 'cfct6' ? '成分表' : '常见'}
+                {FOOD_SOURCE_LABELS[picked.source]}
               </span>
             </div>
             <div className="tiny mute num" style={{ marginTop: 3 }}>
@@ -269,9 +276,7 @@ export default function SearchSheet({
                 lineHeight: 1.55,
               }}
             >
-              {picked.source === 'cfct6'
-                ? '来源：《中国食物成分表》标准版（第 6 版）。带骨/带壳食材请按可食部分称重；部位、品牌与烹饪方式会造成差异。'
-                : '来源：常见食物库，家常菜/外卖按常见做法估算；油、糖和份量会影响实际数值。'}
+              {SOURCE_NOTES[picked.source]}
             </div>
           </div>
 

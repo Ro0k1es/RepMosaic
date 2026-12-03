@@ -40,6 +40,20 @@ describe('food database integration', () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
+  it('finds added everyday dishes by name and pinyin with gram-based servings', () => {
+    const dish = searchFoods('豆角焖面', 1, '主食')[0]
+    expect(dish).toMatchObject({
+      name: '豆角焖面',
+      source: 'everyday',
+      serving: { grams: 400 },
+      per100g: { kcal: 140.5 },
+    })
+    expect(searchFoods('djmm', 5, '主食')).toContain(dish)
+    expect(searchFoods('红烧肉', 1)[0].source).toBe('curated')
+    expect(FOOD_DB_META.everyday).toBe(1084)
+    expect(FOOD_DB_META.total).toBe(2748)
+  })
+
   it('category counts add up and cover every category', () => {
     let sum = 0
     for (const category of FOOD_CATEGORIES) {

@@ -1,6 +1,21 @@
-# 中国食物成分表数据快照
+# 食物营养数据快照
 
 这里是 RepMosaic 食物库中「标准食材」部分的数据来源与处理说明。App 运行时不会联网拉取食物数据；`src/data/cfct6.json` 由本目录的快照离线生成。
+
+## 每日食光开源食谱
+
+快照取自每日食光提交 `02a54789f23bad9790d5c66b8cc10916e084afa8` 的 `public/data/meals.json`。上游以 MIT 授权自有菜谱及数据，另有源自 Unlicense 和公共领域的菜谱。版权声明随应用一并发布。 [上游快照](https://github.com/Jiayu-zheng1/EveryDay_Food/tree/02a54789f23bad9790d5c66b8cc10916e084afa8) · [MIT 许可](../../public/licenses/everyday-food.txt)
+
+- 选取家常、小吃和烘焙分类。仅接收明确以克为单位且通过能量及营养数值一致性检查的菜谱，把每份热量按克数换算成每 100g。
+- 1,500 条上游食谱中有 1,159 条满足导入条件，按名称与现有食物及别名去重后新增 1,084 条。
+- 只提取菜名、原始 ID、份量及营养数值。烹饪油、调味料和成品水分会影响实际热量，App 中将这些条目标为「食谱估算」。
+
+```bash
+python3 -m pip install pypinyin==0.55.0
+python3 scripts/build_everyday_food_db.py path/to/meals.json
+```
+
+## 中国食物成分表第 6 版
 
 ## 文件
 

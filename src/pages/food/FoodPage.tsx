@@ -28,6 +28,7 @@ import RecordSheet, { type RecordFlow } from './RecordSheet'
 import CameraSheet from './CameraSheet'
 import SearchSheet from './SearchSheet'
 import ManualSheet from './ManualSheet'
+import MealPlanSheet from './MealPlanSheet'
 import EntryEditor from './EntryEditor'
 import { MEAL_ORDER, macroPercents } from './foodMath'
 
@@ -62,6 +63,7 @@ export default function FoodPage() {
   const [flowMeal, setFlowMeal] = useState<MealType | null>(null)
   const [manualPhoto, setManualPhoto] = useState<string | null>(null)
   const [editing, setEditing] = useState<FoodEntry | null>(null)
+  const [mealPlanOpen, setMealPlanOpen] = useState(false)
 
   const targets = useMemo(() => calcTargets(profile), [profile])
   const totals = useMemo(() => dayTotals(day.food), [day.food])
@@ -231,6 +233,15 @@ export default function FoodPage() {
         </div>
       </Card>
 
+      {date === today && (
+        <div style={{ marginTop: 10 }}>
+          <Btn variant="quiet" block onClick={() => setMealPlanOpen(true)}>
+            <Sparkles size={16} />
+            AI 配餐
+          </Btn>
+        </div>
+      )}
+
       {/* ── 没关联 AI 识图账号时的引导 ── */}
       {visionAccounts.length === 0 && (
         <Card
@@ -337,6 +348,16 @@ export default function FoodPage() {
       </button>
 
       {/* ── 弹层 ── */}
+      {mealPlanOpen && date === today && (
+        <MealPlanSheet
+          settings={settings}
+          totals={totals}
+          targets={targets}
+          hasRecords={day.food.length > 0}
+          onClose={() => setMealPlanOpen(false)}
+        />
+      )}
+
       <RecordSheet
         open={recordOpen}
         date={date}
