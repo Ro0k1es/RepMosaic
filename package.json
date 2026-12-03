@@ -1,7 +1,7 @@
 {
   "name": "repmosaic",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "RepMosaic - 个人健身与饮食记录 Android App：拍照算热量 / 力量与有氧训练 / 数据驱动的训练建议",
   "scripts": {

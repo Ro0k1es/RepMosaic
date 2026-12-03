@@ -76,7 +76,7 @@ node scripts/recover-android-backup.mjs ~/Downloads/repmosaic-recovered.json
 
 > 没有 Key 也能用：食物库搜索、手动记录、全部训练功能都不依赖 AI。
 
-「我的 → AI 账号 → Qoder 官网 · 企业登录」可打开 Qoder 官方登录页，用学校邮箱进入组织登录流程。RepMosaic 内绑定 Qoder 和设为默认 AI 还需要第三方授权回调与推理权限。 [Qoder 企业单点登录](https://docs.qoder.cn/product-overview/single-point-verification)
+已有 Qoder 兼容网关时，可以在「我的 → AI 账号」选择「自定义（OpenAI 兼容）」，填入网关地址、网关 Key 和模型名。测试通过后可用于 AI 教练和配餐。
 
 ## 开发
 

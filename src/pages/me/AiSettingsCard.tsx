@@ -1,9 +1,7 @@
 import { useState } from 'react'
-import { Capacitor } from '@capacitor/core'
 import {
   Camera,
   ChevronRight,
-  ExternalLink,
   LoaderCircle,
   LockKeyhole,
   Pencil,
@@ -26,8 +24,6 @@ import {
   testAiConfig,
 } from '../../lib/vision'
 import AccountSheet from './AccountSheet'
-
-const QODER_SIGN_IN_URL = 'https://qoder.cn/users/sign-in'
 
 function providerLabel(id: string): string {
   const p = getPreset(id)
@@ -149,21 +145,6 @@ export default function AiSettingsCard({ settings }: { settings: AppSettings }) 
           <div className="tiny muted" style={{ lineHeight: 1.6 }}>
             支持关联多个 API 账号，Key 仅存在本机 IndexedDB；可分别指定拍照识食和 AI 教练主力，限流时自动切换备用。
           </div>
-        </div>
-
-        <div className="list" style={{ marginTop: 12 }}>
-          <a
-            className="list-row"
-            href={QODER_SIGN_IN_URL}
-            target={Capacitor.isNativePlatform() ? undefined : '_blank'}
-            rel="noopener noreferrer"
-          >
-            <div className="row-main">
-              <div className="row-title">Qoder 官网 · 企业登录</div>
-              <div className="row-sub">在浏览器选择企业登录，输入学校邮箱。</div>
-            </div>
-            <ExternalLink size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
-          </a>
         </div>
 
         {/* ── 空态快捷引导 ── */}
