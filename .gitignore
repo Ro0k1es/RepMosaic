@@ -13,6 +13,7 @@ android/app/release/
 *.aab
 
 # 环境变量 / 密钥
+.signing/
 .env
 .env.*
 !.env.example

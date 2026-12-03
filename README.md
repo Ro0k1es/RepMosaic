@@ -43,11 +43,21 @@
 
 ## 下载安装
 
-**[⬇️ 下载 RepMosaic v0.2.1 APK](https://github.com/Ro0k1es/RepMosaic/releases/download/v0.2.1/RepMosaic-v0.2.1.apk)**（约 5.2 MB）
+**[下载 RepMosaic 最新正式 APK](https://github.com/Ro0k1es/RepMosaic/releases/latest)**
 
 传到手机点开安装即可（首次需允许「安装未知来源应用」）。更多版本见 [Releases](https://github.com/Ro0k1es/RepMosaic/releases)；本次食物库升级内容见 [CHANGELOG.md](CHANGELOG.md)。
 
-> 要求 Android 6.0+（minSdk 23）。安装包是 debug 签名，适合自己用；如果要上架应用商店需要换成正式签名。
+要求 Android 6.0+。从 v0.2.2 开始，GitHub Release 的正式 APK 使用固定签名，后续可直接覆盖更新并保留本机数据。
+
+### 备份与旧版迁移
+
+- v0.2.2 起，在「我的 → 数据管理 → 导出备份」中选「导出 JSON」，再在 Android 系统窗口里选择一个公共位置，例如「内部存储 → Download」。App 提示「备份已保存到你选择的位置」后，可在手机文件管理器中找到 `repmosaic-backup-YYYYMMDD.json`，也可在「数据管理 → 导入备份」中选中同一个文件。
+- 从 v0.2.1 或更早的版本迁移时，遇到签名冲突请先保留旧 App，找到并确认已有 JSON 备份，再卸载旧版、安装正式版并导入。早期 Android 版本的导出提示只确认发起了浏览器下载，无法确认文件落盘。
+- 找不到已有 JSON 时，可在手机打开旧调试版并授权 USB 调试，然后在安装 ADB、Node.js 22+ 的电脑上执行下面的命令。项目工具链中的 ADB 可通过 `source scripts/env.sh` 加入 Bash 的 PATH。备份默认去掉 API Key，个人迁移需要携带时加上 `--include-api-keys`，并妥善保管文件。
+
+```bash
+node scripts/recover-android-backup.mjs ~/Downloads/repmosaic-recovered.json
+```
 
 想自己编译见下方 [构建](#构建-apk)。
 
@@ -81,11 +91,9 @@ npm run data:food  # 重新生成成分表数据（可选；拼音需 pip instal
 
 ### 方式一：GitHub Actions（推荐）
 
-推代码 / 打 tag 自动构建，产物在 Actions 的 artifacts 里；打 `v*` tag 会自动发 Release。
+推送主分支和 PR 会生成调试 APK。推送 `v*` tag 会构建正式 APK，在签名指纹和版本号均匹配时发布到 GitHub Release。
 
-```bash
-git tag v0.2.1 && git push origin v0.2.1
-```
+仓库发布者需一次性配置四个 Actions Secrets：`REPMOSAIC_KEYSTORE_BASE64`（签名文件的 Base64）、`REPMOSAIC_KEYSTORE_PASSWORD`、`REPMOSAIC_KEY_ALIAS` 和 `REPMOSAIC_KEY_PASSWORD`。正式证书指纹保存在 `android/release-certificate.sha256`。后续 tag 应继续使用同一把签名密钥。
 
 ### 方式二：本地构建
 
@@ -93,9 +101,12 @@ git tag v0.2.1 && git push origin v0.2.1
 
 ```bash
 npm run apk
-# 等价于：npm run build && npx cap sync android && cd android && ./gradlew assembleDebug
-# 产物：android/app/build/outputs/apk/debug/app-debug.apk
+# 调试包位于 android/app/build/outputs/apk/debug/app-debug.apk
+npm run apk -- --release
+# 正式包位于 android/app/build/outputs/apk/release/app-release.apk
 ```
+
+本地正式构建读取环境变量或受 Git 忽略的 `.signing/keystore.properties`。四个变量与上述名称一致，签名文件通过 `REPMOSAIC_KEYSTORE` 指定本地绝对路径。
 
 本仓库作者是在 macOS 上用一套**完全装在项目内 `.toolchain/` 的** JDK + Android SDK 构建的（不污染系统环境），脚本见 `scripts/env.sh`、`scripts/build-apk.sh`。
 

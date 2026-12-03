@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -40,7 +40,7 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager 2>/dev/null || echo /nonexistent)")/sdkmanager"
           if [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
           fi
 
       - name: Install deps
@@ -56,16 +56,36 @@ jobs:
         run: npx cap sync android
 
       - name: Build debug APK
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
-
-      - name: Rename APK
-        run: |
+          bash android/gradlew -p android assembleDebug --stacktrace
           mkdir -p out
-          SAFE_REF="${GITHUB_REF_NAME//\//-}"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "out/RepMosaic-${SAFE_REF}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/RepMosaic-debug.apk
+
+      - name: Build and verify signed release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.REPMOSAIC_KEYSTORE_BASE64 }}
+          REPMOSAIC_KEYSTORE_PASSWORD: ${{ secrets.REPMOSAIC_KEYSTORE_PASSWORD }}
+          REPMOSAIC_KEY_ALIAS: ${{ secrets.REPMOSAIC_KEY_ALIAS }}
+          REPMOSAIC_KEY_PASSWORD: ${{ secrets.REPMOSAIC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing REPMOSAIC_KEYSTORE_BASE64 secret}"
+          : "${REPMOSAIC_KEYSTORE_PASSWORD:?Missing REPMOSAIC_KEYSTORE_PASSWORD secret}"
+          : "${REPMOSAIC_KEY_ALIAS:?Missing REPMOSAIC_KEY_ALIAS secret}"
+          : "${REPMOSAIC_KEY_PASSWORD:?Missing REPMOSAIC_KEY_PASSWORD secret}"
+          umask 077
+          export REPMOSAIC_KEYSTORE="$RUNNER_TEMP/repmosaic-release.jks"
+          trap 'rm -f "$REPMOSAIC_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$REPMOSAIC_KEYSTORE"
+          unset KEYSTORE_BASE64
+
+          bash android/gradlew -p android assembleRelease --no-daemon --stacktrace
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          bash scripts/verify-release-apk.sh "$apk" "${GITHUB_REF_NAME#v}"
+          mkdir -p out
+          cp "$apk" "out/RepMosaic-${GITHUB_REF_NAME}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -74,9 +94,21 @@ jobs:
           path: out/*.apk
           if-no-files-found: error
 
-      - name: Publish release (on tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: repmosaic-apk
+          path: out
+
+      - name: Publish signed APK
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
+          fail_on_unmatched_files: true
           generate_release_notes: true

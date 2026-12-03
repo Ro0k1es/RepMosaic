@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -56,8 +57,11 @@ const BMI_TONE: Record<string, string> = {
   blue: 'var(--blue)',
 }
 
-const VERSION = '0.2.0'
+const VERSION = __APP_VERSION__
 const REPO_URL = 'https://github.com/Ro0k1es/RepMosaic'
+const androidBackup = registerPlugin<{
+  save(options: { name: string; json: string }): Promise<{ saved: boolean }>
+}>('BackupFile')
 
 export default function ProfilePage() {
   const route = useRoute()
@@ -97,6 +101,7 @@ export default function ProfilePage() {
   const [deleteId, setDeleteId] = useState<number | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportIncludeKeys, setExportIncludeKeys] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [pending, setPending] = useState<BackupFile | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -123,21 +128,32 @@ export default function ProfilePage() {
 
   /* ── 导出备份 ── */
   async function handleExport(includeApiKeys: boolean) {
+    setExporting(true)
     try {
       const data = await exportBackup({ includeApiKeys })
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `repmosaic-backup-${today.replace(/-/g, '')}.json`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+      const json = JSON.stringify(data, null, 2)
+      const name = `repmosaic-backup-${today.replace(/-/g, '')}.json`
+      if (Capacitor.getPlatform() === 'android') {
+        const { saved } = await androidBackup.save({ name, json })
+        if (!saved) return
+        toast('备份已保存到你选择的位置')
+      } else {
+        const blob = new Blob([json], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = name
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+        toast('已请求浏览器下载备份')
+      }
       setExportOpen(false)
-      toast(includeApiKeys ? '已导出完整备份（含 API Key）' : '已导出脱敏备份（不含 API Key）')
     } catch {
       toast('导出失败，请重试')
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -567,8 +583,8 @@ export default function ProfilePage() {
             <Btn block variant="quiet" onClick={() => setExportOpen(false)}>
               取消
             </Btn>
-            <Btn block variant="primary" onClick={() => void handleExport(exportIncludeKeys)}>
-              导出 JSON
+            <Btn block variant="primary" disabled={exporting} onClick={() => void handleExport(exportIncludeKeys)}>
+              {exporting ? '正在导出…' : '导出 JSON'}
             </Btn>
           </>
         }
