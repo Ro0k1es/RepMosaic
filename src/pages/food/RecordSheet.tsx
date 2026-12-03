@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { Btn, Pill, Sheet, useToast } from '../../components/ui'
 import { addFoodEntry, foodEntriesOfDate, useLiveQuery } from '../../lib/db'
+import { FOOD_DB_META } from '../../data/fooddb'
 import { addDays, relativeDay } from '../../lib/dates'
 import { MEAL_LABELS, type FoodEntry, type MealType } from '../../lib/types'
 
@@ -97,7 +98,7 @@ export default function RecordSheet({
         icon={<Search size={22} />}
         title="搜索食物库"
         badge="最准"
-        desc="查每 100g 营养，按份量精确换算"
+        desc={`${FOOD_DB_META.total.toLocaleString('zh-CN')} 条食物，按每 100g 与份量精确换算`}
         color="var(--blue)"
         bg="var(--blue-soft)"
         onClick={() => onStart('search')}

@@ -1,22 +1,27 @@
 // RepMosaic · 食物营养数据库
 //
-// 数据来源：
-//   1) 《中国食物成分表》标准版（第 6 版）常见条目，以及《中国居民膳食指南》配套食物数据；
-//   2) 常见外卖/快餐（汉堡、炸鸡、薯条、奶茶、麻辣烫等）公开营养标示折合的每 100g 成品值；
-//   3) 家常菜按「每 100g 成品」估算（含烹调油、糖、勾芡），与生食材条目区分。
+// 两部分数据：
+//   1) CURATED_FOODS（339 条）：家常菜、外卖/快餐与常见食材，按每 100g 成品估算，
+//      含烹调油/糖/勾芡；来自公开营养标示与《中国居民膳食指南》配套数据。
+//   2) 中国食物成分表标准版（第 6 版）条目（由 cfct6.json 生成）：基础食材与生鲜，
+//      数值为每 100g 可食部；来源与许可见 data/food-composition/README.md。
 //
 // 单位：能量 kcal/100g，蛋白质/碳水/脂肪/膳食纤维 g/100g；数值最多保留 1 位小数。
-// 自洽约定：kcal ≈ 蛋白质×4 + 碳水×4 + 脂肪×9，全部条目偏差 ≤ ±8%（膳食纤维不计入）。
-// 唯一例外：啤酒的能量主要来自酒精（约 7 kcal/g），不计入三大宏量营养素，故其 kcal 不参与该校验。
+// 标准库条目遵循原表，不强行用 4/4/9 系数反推热量；啤酒等含酒精食物也不参与该校验。
 // 生重/熟重已在名称或别名中标注（如「米饭（熟）」「鸡胸肉（生）」）。
 //
-// 拼音首字母：不引入第三方拼音库；PY_INITIAL_GROUPS 是「声母 → 汉字」的内置映射表，
-// 仅覆盖本库名称/别名中出现的汉字（生成时一次性产出），运行时拼成反向表，用于
+// 拼音首字母：不引入运行时拼音库；PY_INITIAL_GROUPS 覆盖手写库，
+// pinyin_extra.json 由 scripts/build_food_db.py 为成分表条目补齐，合并后用于
 // 首字母搜索（如输入 jxr / jx 可命中「鸡胸肉」）。
+
+import CFCT6_DATA from './cfct6.json'
+import PINYIN_EXTRA from './pinyin_extra.json'
 
 export type FoodCategory =
   | '主食' | '肉蛋' | '水产' | '豆制品' | '奶制品' | '蔬菜'
   | '水果' | '坚果' | '零食' | '饮料' | '菜肴' | '快餐' | '调味'
+
+export type FoodSource = 'curated' | 'cfct6'
 
 export interface FoodRecord {
   id: string                 // 稳定 slug，如 'rice_cooked'
@@ -25,10 +30,11 @@ export interface FoodRecord {
   category: FoodCategory
   per100g: { kcal: number; protein: number; carbs: number; fat: number; fiber?: number }
   serving?: { label: string; grams: number }
+  source: FoodSource         // curated = 家常菜/外卖估算；cfct6 = 中国食物成分表
 }
 
-/** 食物库（339 条） */
-export const FOOD_DB: FoodRecord[] = [
+/** 手写常见食物库（339 条）：家常菜、外卖、快餐与高频食材 */
+const CURATED_FOODS: Omit<FoodRecord, 'source'>[] = [
   {
     id: 'rice_cooked',
     name: '米饭（熟）',
@@ -1013,7 +1019,7 @@ export const FOOD_DB: FoodRecord[] = [
   {
     id: 'broccoli',
     name: '西兰花',
-    alias: ['西兰花', '绿花菜', '青花菜'],
+    alias: ['西兰花', '西蓝花', '绿花菜', '青花菜'],
     category: '蔬菜',
     per100g: { kcal: 36, protein: 4.1, carbs: 4.3, fat: 0.6, fiber: 1.6 },
     serving: { label: '1 份', grams: 150 },
@@ -2724,6 +2730,113 @@ export const FOOD_DB: FoodRecord[] = [
   },
 ]
 
+/* ───────────────────────── 标准成分表合并 ───────────────────────── */
+
+type Cfct6Row = [
+  name: string,
+  category: FoodCategory,
+  kcal: number,
+  protein: number,
+  carbs: number,
+  fat: number,
+  aliases?: string[],
+]
+
+interface Cfct6File {
+  source: string
+  foods: Cfct6Row[]
+}
+
+const CFCT6 = CFCT6_DATA as unknown as Cfct6File
+
+/**
+ * 用于「成分表 vs 手写库」去重，不用于展示或搜索。
+ * 保留括号里的做法/部位限定（如「苹果（罐头）」），只抹掉“代表值”和标点。
+ */
+function lookupKey(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/代表值/g, '')
+    .replace(/[\s·,，、;；:：\-—_/／()（）\[\]]+/g, '')
+}
+
+const CURATED_KEYS = new Set<string>()
+for (const food of CURATED_FOODS) {
+  CURATED_KEYS.add(lookupKey(food.name))
+  for (const alias of food.alias ?? []) CURATED_KEYS.add(lookupKey(alias))
+}
+
+/** 成分表条目：与手写库重名的跳过，保留手写库更友好的份量与别名。 */
+const STANDARD_FOODS: FoodRecord[] = []
+for (let index = 0; index < CFCT6.foods.length; index += 1) {
+  const [name, category, kcal, protein, carbs, fat, aliases] = CFCT6.foods[index]
+  if (!name || CURATED_KEYS.has(lookupKey(name))) continue
+  const food: FoodRecord = {
+    id: `cfct6_${index}`,
+    name,
+    category,
+    per100g: { kcal, protein, carbs, fat },
+    source: 'cfct6',
+  }
+  if (aliases?.length) food.alias = aliases
+  STANDARD_FOODS.push(food)
+}
+
+/** 完整食物库：手写常见食物在前，标准成分表在后。 */
+export const FOOD_DB: FoodRecord[] = [
+  ...CURATED_FOODS.map((food) => ({ ...food, source: 'curated' as const })),
+  ...STANDARD_FOODS,
+]
+
+export const FOOD_DB_META = {
+  total: FOOD_DB.length,
+  standard: STANDARD_FOODS.length,
+  curated: CURATED_FOODS.length,
+  sourceLabel: '中国食物成分表（第 6 版）',
+  sourceShort: '成分表第6版',
+  snapshot: CFCT6.source,
+} as const
+
+/** 分类顺序：与饮食页、搜索页的浏览顺序保持一致 */
+export const FOOD_CATEGORIES: FoodCategory[] = [
+  '主食', '肉蛋', '水产', '豆制品', '奶制品', '蔬菜',
+  '水果', '坚果', '零食', '饮料', '菜肴', '快餐', '调味',
+]
+
+export const FOOD_CATEGORY_COUNTS: Record<FoodCategory, number> = (() => {
+  const counts = Object.fromEntries(FOOD_CATEGORIES.map((category) => [category, 0])) as Record<
+    FoodCategory,
+    number
+  >
+  for (const food of FOOD_DB) counts[food.category] += 1
+  return counts
+})()
+
+/** 搜索框为空时展示的高频食物，覆盖主食/蛋白/果蔬/奶豆/菜肴。 */
+const FEATURED_IDS = [
+  'rice_cooked', 'egg_whole', 'chicken_breast', 'broccoli', 'banana', 'apple',
+  'whole_milk', 'tofu_firm', 'oats_raw', 'sweet_potato_steamed', 'beef_lean',
+  'shrimp', 'yogurt_plain', 'peanut_raw', 'tomato', 'noodles_cooked', 'salmon',
+  'potato_steamed', 'spinach', 'orange', 'pork_lean', 'corn_cooked', 'soy_milk',
+  'blueberry', 'avocado', 'grass_carp', 'tofu_silken', 'chicken_thigh',
+  'tomato_egg', 'beef_noodle_soup',
+]
+
+const FEATURED_FOODS: FoodRecord[] = (() => {
+  const picked = FEATURED_IDS.map((id) => FOOD_DB.find((food) => food.id === id)).filter(
+    (food): food is FoodRecord => Boolean(food),
+  )
+  return picked.length ? picked : FOOD_DB.slice(0, 30)
+})()
+
+/** 空白搜索时返回的常用食物（或某个分类下的前若干条）。 */
+export function featuredFoods(limit = 30, category?: FoodCategory): FoodRecord[] {
+  const max = Math.max(0, Math.floor(limit))
+  if (category) return FOOD_DB.filter((food) => food.category === category).slice(0, max)
+  return FEATURED_FOODS.slice(0, max)
+}
+
 // 声母 -> 汉字集合（只为库内出现过的汉字生成，压缩体积）
 const PY_INITIAL_GROUPS: Record<string, string> = {
   a: '奥氨澳矮阿鹌',
@@ -2758,6 +2871,10 @@ const PY_INITIALS: Record<string, string> = (() => {
       map[ch] = initial
     }
   }
+  // 成分表新增汉字的声母，由 scripts/build_food_db.py 生成；不覆盖手写表。
+  for (const [ch, initial] of Object.entries(PINYIN_EXTRA)) {
+    if (!map[ch]) map[ch] = initial
+  }
   return map
 })()
 
@@ -2782,14 +2899,22 @@ function pinyinInitials(text: string): string {
 function scoreFood(food: FoodRecord, query: string): number {
   const name = food.name.toLowerCase()
   if (name === query) return 1000
+
+  let best = 0
   const nameIndex = name.indexOf(query)
-  if (nameIndex === 0) return 900 - Math.min(name.length, 60)
-  if (nameIndex > 0) return 800 - Math.min(nameIndex * 5, 100)
+  if (nameIndex === 0) {
+    best = Math.max(best, 900 - Math.min(name.length, 60))
+  } else if (nameIndex > 0) {
+    best = Math.max(best, 800 - Math.min(nameIndex * 5, 100))
+  }
 
   const aliases = food.alias ?? []
-  let best = 0
   for (const alias of aliases) {
     const text = alias.toLowerCase()
+    if (text === query) {
+      best = Math.max(best, 950 - Math.min(text.length, 60))
+      continue
+    }
     const index = text.indexOf(query)
     if (index === 0) {
       best = Math.max(best, 700 - Math.min(text.length, 60))
@@ -2812,19 +2937,47 @@ function scoreFood(food: FoodRecord, query: string): number {
 }
 
 /**
- * 模糊搜索：名称完全包含优先，其次名称前缀，再其次别名；
- * 另外支持拼音首字母（如 'jxr' -> 鸡胸肉）。空串返回前 limit 条。
+ * 模糊搜索：名称完全匹配 > 名称前缀 ≈ 别名完全匹配 > 名称/别名包含 > 拼音首字母。
+ * 空查询返回「常用食物」；指定分类时返回该分类下的条目。
+ * 同分时手写库优先，避免成分表里的同名长尾盖住「米饭」「鸡蛋」这类常用项。
  */
-export function searchFoods(q: string, limit?: number): FoodRecord[] {
+export function searchFoods(
+  q: string,
+  limit?: number,
+  category?: FoodCategory,
+): FoodRecord[] {
   const max = limit === undefined ? 20 : Math.max(0, Math.floor(limit))
   const query = q.trim().toLowerCase()
-  if (!query) return FOOD_DB.slice(0, max)
+  const pool = category ? FOOD_DB.filter((food) => food.category === category) : FOOD_DB
+  if (!query) {
+    if (category) return pool.slice(0, max)
+    return featuredFoods(max)
+  }
+
   const matched: Array<{ food: FoodRecord; score: number; index: number }> = []
-  for (let index = 0; index < FOOD_DB.length; index += 1) {
-    const food = FOOD_DB[index]
+  for (let index = 0; index < pool.length; index += 1) {
+    const food = pool[index]
     const score = scoreFood(food, query)
     if (score > 0) matched.push({ food, score, index })
   }
-  matched.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index))
+  matched.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    const aCurated = a.food.source === 'curated' ? 1 : 0
+    const bCurated = b.food.source === 'curated' ? 1 : 0
+    if (aCurated !== bCurated) return bCurated - aCurated
+    return a.index - b.index
+  })
   return matched.slice(0, max).map((item) => item.food)
+}
+
+/** 搜索结果总数（用于展示“找到 N 条”，不受 limit 影响）。 */
+export function countFoods(q: string, category?: FoodCategory): number {
+  const query = q.trim().toLowerCase()
+  const pool = category ? FOOD_DB.filter((food) => food.category === category) : FOOD_DB
+  if (!query) return category ? pool.length : FEATURED_FOODS.length
+  let count = 0
+  for (const food of pool) {
+    if (scoreFood(food, query) > 0) count += 1
+  }
+  return count
 }

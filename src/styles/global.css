@@ -471,6 +471,21 @@ ol {
 .chip:active {
   transform: scale(0.95);
 }
+.chip-scroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px;
+}
+.chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+.chip-scroll .chip {
+  flex: 0 0 auto;
+}
 
 /* ---------- 分段控件 ---------- */
 .segmented {

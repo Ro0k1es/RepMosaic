@@ -22,7 +22,7 @@
 
 | 模块 | 能力 |
 |---|---|
-| 🍱 **饮食** | 拍照 / 相册双入口 → 多模态 AI 识别菜名与份量（支持补充说明如「少油/半份」、低置信度提示、补加菜品、360px 缩略图存储）→ 按早餐/午餐/晚餐/加餐记录；内置 339 条中国常见食物库（含家常菜/外卖/奶茶）；近 7 天热量柱状图可点击切日 |
+| 🍱 **饮食** | 拍照 / 相册双入口 → 多模态 AI 识别菜名与份量（支持补充说明如「少油/半份」、低置信度提示、补加菜品、360px 缩略图存储）→ 按早餐/午餐/晚餐/加餐记录；内置 1,664 条食物库（1,325 条《中国食物成分表》+ 339 条家常菜/外卖/奶茶），支持中文名、别名、拼音首字母与分类浏览；近 7 天热量柱状图可点击切日 |
 | 🏋️ **训练** | 力量训练：101 个动作库、按组记重量×次数、组间自动休息计时、训练容量/PR 统计；有氧：24 个项目的 MET 消耗估算（可填心率做 Keytel 修正）；切页训练不丢失且底栏带运行指示 |
 | 🧭 **建议** | Mifflin-St Jeor 算 BMR/TDEE、按目标算宏量；四项评分（饮食/训练/体重/坚持）+ 规则引擎给建议；按「每周几练 + 目标」生成 A/B 不重复周计划；支持关联多个 API 账号的 AI 教练追问 |
 
@@ -43,9 +43,9 @@
 
 ## 下载安装
 
-**[⬇️ 下载 RepMosaic v0.2.0 APK](https://github.com/Ro0k1es/RepMosaic/releases/download/v0.2.0/RepMosaic-v0.2.0.apk)**（约 6.0 MB）
+**[⬇️ 下载 RepMosaic v0.2.1 APK](https://github.com/Ro0k1es/RepMosaic/releases/download/v0.2.1/RepMosaic-v0.2.1.apk)**（约 5.2 MB）
 
-传到手机点开安装即可（首次需允许「安装未知来源应用」）。更多版本见 [Releases](https://github.com/Ro0k1es/RepMosaic/releases)。
+传到手机点开安装即可（首次需允许「安装未知来源应用」）。更多版本见 [Releases](https://github.com/Ro0k1es/RepMosaic/releases)；本次食物库升级内容见 [CHANGELOG.md](CHANGELOG.md)。
 
 > 要求 Android 6.0+（minSdk 23）。安装包是 debug 签名，适合自己用；如果要上架应用商店需要换成正式签名。
 
@@ -72,6 +72,7 @@
 npm install
 npm test           # 运行单元测试
 npm run dev        # 起本地开发服务（默认 http://localhost:5173）
+npm run data:food  # 重新生成成分表数据（可选；拼音需 pip install pypinyin）
 ```
 
 浏览器里能跑全部功能（拍照识别在网页端受 CORS 限制，部分供应商可能被拦；打成 APK 后走原生 HTTP 没有这个问题）。
@@ -83,7 +84,7 @@ npm run dev        # 起本地开发服务（默认 http://localhost:5173）
 推代码 / 打 tag 自动构建，产物在 Actions 的 artifacts 里；打 `v*` tag 会自动发 Release。
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.2.1 && git push origin v0.2.1
 ```
 
 ### 方式二：本地构建
@@ -108,7 +109,7 @@ npm run apk
 ```
 src/
 ├── lib/            # 数据模型、Dexie 层、营养计算、建议引擎、AI 客户端、导航
-├── data/           # 食物库（339 条）/ 动作库（101 个 + 24 项有氧 MET）
+├── data/           # 食物库（1,664 条）/ 动作库（101 个 + 24 项有氧 MET）
 ├── components/     # UI 组件（卡片/弹层/环形进度/图表）
 ├── pages/
 │   ├── home/       # 今日总览
@@ -119,6 +120,22 @@ src/
 ├── styles/         # 设计 token 与全局样式
 └── android/        # Capacitor 生成的 Android 工程
 ```
+
+## 食物库与数据来源
+
+食物库分两层，搜索时都可直接查到：
+
+| 来源 | 条数 | 说明 |
+|---|---:|---|
+| 《中国食物成分表》标准版（第 6 版） | 1,325 | 基础食材与生鲜，按每 100g 可食部；覆盖谷薯、肉蛋、水产、豆类、奶类、蔬果、菌藻、坚果与油脂 |
+| 常见食物库（手写） | 339 | 家常菜、外卖/快餐、奶茶饮料，按每 100g 成品估算；含「1 碗 / 1 个」等份量 |
+
+- 标准库数据快照：[`data/food-composition/fooddb.js`](data/food-composition/fooddb.js)，来自 [Lyylovelove/diet-ai](https://github.com/Lyylovelove/diet-ai)（MIT），其再上游是 [Sanotsu/china-food-composition-data](https://github.com/Sanotsu/china-food-composition-data) 对《中国食物成分表标准版（第 6 版）》的整理。
+- 生成脚本：[`scripts/build_food_db.py`](scripts/build_food_db.py)。会剔除原表中的药食同源/其他类、品牌样品与婴幼儿/人乳条目，并把分类映射到 App 的 13 个分类；与手写库重名的条目以手写库为准。
+- 数据许可见 [`data/food-composition/LICENSE`](data/food-composition/LICENSE)，来源与局限见 [`data/food-composition/README.md`](data/food-composition/README.md)。原书版权归原作者与出版方；若要商用分发，请先向权利人取得授权。
+- 数值会因品种、产地、部位、品牌和烹饪方式而波动；标准库是参考值，不是医疗或营养处方。
+
+> 华为运动健康并未公开其完整食物库（部分数据由第三方商业服务提供）；这里采用公开、可离线审计的《中国食物成分表》作为替代。
 
 ## 建议引擎怎么算的
 

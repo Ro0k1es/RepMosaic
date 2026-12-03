@@ -14,7 +14,15 @@ import {
 import { addFoodEntry } from '../../lib/db'
 import { fmt0, fmt1 } from '../../lib/nutrition'
 import { MEAL_LABELS, type FoodItem, type MealType } from '../../lib/types'
-import { searchFoods, type FoodRecord } from '../../data/fooddb'
+import {
+  FOOD_CATEGORIES,
+  FOOD_CATEGORY_COUNTS,
+  FOOD_DB_META,
+  countFoods,
+  searchFoods,
+  type FoodCategory,
+  type FoodRecord,
+} from '../../data/fooddb'
 import { MEAL_ORDER, guessMeal, scalePer100 } from './foodMath'
 
 /**
@@ -36,6 +44,7 @@ export default function SearchSheet({
 }) {
   const toast = useToast()
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<FoodCategory | '全部'>('全部')
   const [picked, setPicked] = useState<FoodRecord | null>(null)
   const [grams, setGrams] = useState(100)
   const [meal, setMeal] = useState<MealType>(defaultMeal ?? guessMeal())
@@ -44,13 +53,20 @@ export default function SearchSheet({
   useEffect(() => {
     if (!open) return
     setQuery('')
+    setCategory('全部')
     setPicked(null)
     setGrams(100)
     setSaving(false)
     setMeal(defaultMeal ?? guessMeal())
   }, [open, defaultMeal])
 
-  const results = useMemo(() => searchFoods(query, 30), [query])
+  const activeCategory = category === '全部' ? undefined : category
+  const results = useMemo(
+    () => searchFoods(query, 40, activeCategory),
+    [query, activeCategory],
+  )
+  const total = useMemo(() => countFoods(query, activeCategory), [query, activeCategory])
+  const browsing = query.trim().length === 0
 
   /** 当前份量对应的营养值（每 100g 系数 × 克数 / 100） */
   const values = useMemo(
@@ -134,12 +150,47 @@ export default function SearchSheet({
             icon={<Search size={17} style={{ color: 'var(--text-mute)', flexShrink: 0 }} />}
             autoFocus
           />
-          <div className="tiny mute">
-            支持中文名、别名和拼音首字母；库里 {results.length} 条结果
+          <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
+            <div className="tiny mute" style={{ lineHeight: 1.55 }}>
+              {browsing
+                ? category === '全部'
+                  ? '常用食物'
+                  : `${category} · ${total} 条`
+                : `找到 ${total} 条`}
+              {total > results.length ? ` · 显示前 ${results.length} 条` : ''}
+              {' · '}库内共 {FOOD_DB_META.total.toLocaleString('zh-CN')} 条
+            </div>
+            <span className="pill blue tiny" style={{ flexShrink: 0 }}>
+              成分表第6版
+            </span>
+          </div>
+
+          <div className="chip-scroll" style={{ margin: '0 -2px' }}>
+            <button
+              type="button"
+              className={`chip ${category === '全部' ? 'active' : ''}`}
+              onClick={() => setCategory('全部')}
+              aria-pressed={category === '全部'}
+            >
+              全部
+            </button>
+            {FOOD_CATEGORIES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={`chip ${category === item ? 'active' : ''}`}
+                onClick={() => setCategory(item)}
+                aria-pressed={category === item}
+                title={`${item} ${FOOD_CATEGORY_COUNTS[item]} 条`}
+              >
+                {item}
+                <span style={{ fontSize: 11, opacity: 0.55 }}>{FOOD_CATEGORY_COUNTS[item]}</span>
+              </button>
+            ))}
           </div>
 
           {results.length > 0 ? (
-            <div className="list" style={{ maxHeight: '46vh', overflowY: 'auto' }}>
+            <div className="list" style={{ maxHeight: '42vh', overflowY: 'auto' }}>
               {results.map((food) => (
                 <button
                   key={food.id}
@@ -151,7 +202,7 @@ export default function SearchSheet({
                   <div className="row-main">
                     <div className="row-title">{food.name}</div>
                     <div className="row-sub">
-                      {food.category}
+                      {food.category} · {food.source === 'cfct6' ? '成分表' : '常见'}
                       {food.serving ? ` · ${food.serving.label} ${food.serving.grams}g` : ''}
                     </div>
                   </div>
@@ -166,7 +217,7 @@ export default function SearchSheet({
             <Empty
               icon={<Search size={22} />}
               title="没找到这个食物"
-              desc="换个叫法试试，或者手动填热量和三大营养素"
+              desc="换个叫法，或切换分类看看；也可以手动填热量和三大营养素"
               action={
                 <Btn variant="quiet" onClick={onManual}>
                   改成手动记录
@@ -174,6 +225,10 @@ export default function SearchSheet({
               }
             />
           )}
+
+          <div className="tiny mute" style={{ lineHeight: 1.55 }}>
+            标准库按每 100g 可食部计；家常菜、外卖按常见做法估算。带骨/带壳食材请按可食部分称重。
+          </div>
         </>
       )}
 
@@ -190,19 +245,44 @@ export default function SearchSheet({
           </button>
 
           <div>
-            <div className="row gap8">
+            <div className="row wrap gap8">
               <span className="bold" style={{ fontSize: 17 }}>
                 {picked.name}
               </span>
               <span className="pill">{picked.category}</span>
+              <span className={`pill ${picked.source === 'cfct6' ? 'blue' : 'brand'}`}>
+                {picked.source === 'cfct6' ? '成分表' : '常见'}
+              </span>
             </div>
             <div className="tiny mute num" style={{ marginTop: 3 }}>
-              每 100g：{fmt0(picked.per100g.kcal)} kcal · 蛋白 {fmt1(picked.per100g.protein)} ·
-              碳水 {fmt1(picked.per100g.carbs)} · 脂肪 {fmt1(picked.per100g.fat)} g
+              每 100g{picked.source === 'cfct6' ? ' 可食部' : ''}：{fmt0(picked.per100g.kcal)} kcal ·
+              蛋白 {fmt1(picked.per100g.protein)} · 碳水 {fmt1(picked.per100g.carbs)} · 脂肪{' '}
+              {fmt1(picked.per100g.fat)} g
+            </div>
+            <div
+              className="tiny mute"
+              style={{
+                marginTop: 7,
+                padding: '8px 10px',
+                borderRadius: 10,
+                background: 'var(--surface-2)',
+                lineHeight: 1.55,
+              }}
+            >
+              {picked.source === 'cfct6'
+                ? '来源：《中国食物成分表》标准版（第 6 版）。带骨/带壳食材请按可食部分称重；部位、品牌与烹饪方式会造成差异。'
+                : '来源：常见食物库，家常菜/外卖按常见做法估算；油、糖和份量会影响实际数值。'}
             </div>
           </div>
 
-          <Field label="份量" hint="按实际吃的量调整，热量和三大营养素会自动跟着算">
+          <Field
+            label="份量"
+            hint={
+              picked.source === 'cfct6'
+                ? '按可食部重量填写，热量和三大营养素会自动换算'
+                : '按实际吃的量调整，热量和三大营养素会自动跟着算'
+            }
+          >
             <Stepper
               value={grams}
               onChange={setGrams}
